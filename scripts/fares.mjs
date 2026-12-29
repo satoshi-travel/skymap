@@ -26,7 +26,7 @@ const keep = (table, route, key, price) => {
 };
 
 const ask = async (params) => {
-  const url = `${API}?${new URLSearchParams({ currency: 'jpy', limit: 1000, sorting: 'price', ...params })}`;
+  const url = `${API}?${new URLSearchParams({ currency: 'jpy', direct: 'true', limit: 1000, sorting: 'price', ...params })}`;
   for (let turn = 0; turn < 3; turn++) {
     calls++;
     await sleep(WAIT * (1 + turn * 8));
@@ -56,6 +56,7 @@ const read = (rows) => {
     const to = row.destination_airport || row.destination;
     const price = Math.round(Number(row.price));
     const leave = String(row.departure_at || '').slice(0, 10);
+    if (Number(row.transfers) > 0 || Number(row.return_transfers) > 0) continue; // 直行便だけ
     if (!from || !to || !(price > 0) || leave < today) continue;
     if (row.currency && String(row.currency).toLowerCase() !== 'jpy') continue;
     const back = String(row.return_at || '').slice(0, 10);

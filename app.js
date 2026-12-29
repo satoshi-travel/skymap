@@ -7,6 +7,13 @@
     return;
   }
 
+  /* 直行便の一覧: DIR[日本の空港][相手の空港] = 所要時間(分) */
+  let DIR = {};
+  try {
+    DIR = (await fetch('direct.json').then((r) => r.json())).routes || {};
+  } catch {}
+  const flies = (o, d) => DIR[o]?.[d] !== undefined || DIR[d]?.[o] !== undefined;
+
   const $ = (i) => document.getElementById(i),
     A = AIRPORTS,
     ALL = Object.values(A),
@@ -39,6 +46,7 @@
     active: '',
     mode: 'ow',
     nights: 4,
+    direct: true,
     favs: [],
     ids: {},
     quotes: {},
@@ -146,11 +154,15 @@
   };
   const isLive = (o, d) => live.has(o + '-' + d) || (saved.mode === 'rt' && live.has(d + '-' + o)),
     near = (p) => Math.round(p / 1000) * 1000,
+    kind = (o, d) => (flies(o, d) ? 's' : 'n'),
+    guessed = (b) => b.s === 's' || b.s === 'n',
     quick = (o, d, i) =>
-      near(
-        (saved.mode === 'rt' ? sample(o, d, i) + sample(d, o, i + saved.nights) : sample(o, d, i)) *
-          (ratio[o + d + saved.mode] || 1),
-      );
+      !flies(o, d)
+        ? Infinity
+        : near(
+            (saved.mode === 'rt' ? sample(o, d, i) + sample(d, o, i + saved.nights) : sample(o, d, i)) *
+              (ratio[o + d + saved.mode] || 1),
+          );
   const one = (o, d, i) => {
     const r = o + '-' + d,
       q = saved.quotes[`${r}-${D[i].iso}`],
@@ -159,10 +171,10 @@
   };
   const key = (o, d, i) => `${o}-${d}-${D[i].iso}${saved.mode === 'rt' ? '-r' + saved.nights : ''}`;
   const price = (o, d, i) => {
-    if (!isLive(o, d)) return { p: quick(o, d, i), s: 's' };
+    if (!isLive(o, d)) return { p: quick(o, d, i), s: kind(o, d) };
     const k = key(o, d, i);
     if (memo[k]) return memo[k];
-    const guess = { p: quick(o, d, i), s: 's' };
+    const guess = { p: quick(o, d, i), s: kind(o, d) };
     if (saved.mode === 'ow') return (memo[k] = one(o, d, i) || guess);
     const q = saved.quotes[k];
     if (q) return (memo[k] = { p: q, s: 'q' });
@@ -178,7 +190,7 @@
     let b = null;
     if (!isLive(o, d)) {
       let p = Infinity,
-        n = 0;
+        n = Math.max(0, mon ? MK.indexOf(mon) : 0);
       for (let i = 0; i < DAYS; i++)
         if (!mon || MK[i] === mon) {
           const x = quick(o, d, i);
@@ -187,13 +199,12 @@
             n = i;
           }
         }
-      return (bmemo[bk] = { p, s: 's', i: n });
+      return (bmemo[bk] = { p, s: kind(o, d), i: n });
     }
     for (let i = 0; i < DAYS; i++)
       if (!mon || mk(i) === mon) {
         const x = price(o, d, i);
-        if (!b || (b.s === 's') - (x.s === 's') > 0 || ((b.s === 's') === (x.s === 's') && x.p < b.p))
-          b = { ...x, i };
+        if (!b || guessed(b) - guessed(x) > 0 || (guessed(b) === guessed(x) && x.p < b.p)) b = { ...x, i };
       }
     return (bmemo[bk] = b);
   };
@@ -219,7 +230,14 @@
       })());
   const tdiff = (o, d) => offset(A[d].tz) - offset(A[o].tz),
     tdt = (x) => `時差 ${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)}時間`;
-  const hrs = (o, d) => `約${(dist(o, d) / 830 + 0.7).toFixed(1)}時間`,
+  const shown = (o, d) => !saved.direct || flies(o, d) || !Object.keys(DIR).length;
+  const mins = (o, d) => DIR[o]?.[d] || DIR[d]?.[o] || 0;
+  const hrs = (o, d) =>
+      flies(o, d) && mins(o, d)
+        ? `直行${Math.floor(mins(o, d) / 60)}時間${mins(o, d) % 60 ? `${mins(o, d) % 60}分` : ''}`
+        : flies(o, d)
+          ? '直行便あり'
+          : '直行便なし',
     CT = ALL.reduce((m, x) => {
       const k = x.city + x.region;
       m[k] = (m[k] || 0) + 1;
@@ -231,10 +249,12 @@
     srcName = (s) =>
       s === 'q'
         ? '自分の記録'
-        : s === 'f'
-          ? `Aviasalesの最安値(${saved.got}取得)`
-          : '推定。実際の価格は未確認',
-    money = (b) => (b.s === 's' ? '約' : '') + yen(b.p);
+        : s === 'n'
+          ? '経由便のみの路線'
+          : s === 'f'
+            ? `Aviasalesの最安値(${saved.got}取得)`
+            : '推定。実際の価格は未確認',
+    money = (b) => (b.s === 'n' ? '料金未取得' : (b.s === 's' ? '約' : '') + yen(b.p));
 
   /* 保存: db が使えればdb、だめならこの端末 */
   let db = null,
@@ -265,6 +285,7 @@
       homes: saved.homes,
       active: saved.active,
       mode: saved.mode,
+      direct: saved.direct,
       nights: saved.nights,
     });
   const okRoute = (r) => {
@@ -292,6 +313,7 @@
     saved.active = String(x.active || '');
     saved.mode = x.mode === 'rt' ? 'rt' : 'ow';
     saved.nights = NIGHTS.includes(x.nights) ? x.nights : 4;
+    saved.direct = x.direct !== false;
   };
   const changed = () => {
     memo = {};
@@ -319,6 +341,7 @@
           homes: saved.homes,
           active: saved.active,
           mode: saved.mode,
+          direct: saved.direct,
           nights: saved.nights,
           favs: saved.favs,
           quotes: saved.quotes,
@@ -402,6 +425,17 @@
   };
   /* GitHub Actionsが1日1回書き出す運賃。まだ無ければ推定のまま */
   const FARES = 'https://raw.githubusercontent.com/satoshi-travel/skymap/data/fares.json';
+  const loadDirect = async () => {
+    try {
+      const x = await fetch(FARES.replace('fares.json', 'direct.json'), { cache: 'no-cache' }).then((r) =>
+        r.ok ? r.json() : null,
+      );
+      if (x?.routes?.HND) {
+        DIR = x.routes;
+        changed();
+      }
+    } catch {}
+  };
   const loadFares = async () => {
     try {
       const x = await fetch(FARES, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null));
@@ -452,8 +486,13 @@
   };
   const place = (d) => (A[d].region === '日本' ? '日本' : A[d].country),
     purpose = (d) => [...A[d].tags].map((t) => TAGS[t]).join(' / ');
-  const card = (o, d, b, day) =>
-    `<article class="card${day ? ' day' : ''}"><button class="inf" data-open="${o}-${d}"><span class="rt">${o} → ${d}　${place(d)}</span><strong>${esc(name(d))}</strong><span class="rt">${tdt(tdiff(o, d))}${purpose(d) ? ' ・ ' + purpose(d) : ''}</span></button><div class="pr${b.s === 's' ? ' est' : ''}"><span class="n">${money(b)}</span><span>${b.s === 's' ? '推定' : b.s === 'q' ? '自分の記録' : '取得価格'}${day || b.s !== 's' ? ` ${D[b.i].m}/${D[b.i].d}発` : ''}</span></div><button class="by" data-open="${o}-${d}">日付別</button>${day ? `<a class="by tc" target="_blank" rel="noopener" href="${esc(link(o, d, b.i))}">Trip.com</a>` : ''}${star(d)}</article>`;
+  const card = (o, d, b, day) => {
+    const tag = { s: '推定', n: '経由便のみ', q: '自分の記録', f: '取得価格' }[b.s],
+      date = b.s !== 'n' && (day || b.s !== 's') ? ` ${D[b.i].m}/${D[b.i].d}発` : '';
+    return `<article class="card${day ? ' day' : ''}"><button class="inf" data-open="${o}-${d}"><span class="rt">${o} → ${d}　${place(d)}</span><strong>${esc(name(d))}</strong><span class="rt">${hrs(o, d)} ・ ${tdt(tdiff(o, d))}${purpose(d) ? ' ・ ' + purpose(d) : ''}</span></button><div class="pr${guessed(b) ? ' est' : ''}${b.s === 'n' ? ' no' : ''}"><span class="n">${money(b)}</span><span>${tag}${date}</span></div><button class="by" data-open="${o}-${d}">日付別</button>${day ? `<a class="by tc" target="_blank" rel="noopener" href="${esc(link(o, d, b.i))}">Trip.com</a>` : ''}${star(d)}</article>`;
+  };
+  const dirChip = () =>
+    `<button class="chip" data-dir="1" aria-pressed="${saved.direct}">直行便だけ</button>`;
   const homeChips = () =>
     homes()
       .map(
@@ -476,11 +515,13 @@
   const drawHome = () => {
     const o = home(),
       i = S.date ? dayOf(S.date) : -1,
-      L = favs()
-        .filter((d) => !same(o, d))
+      all = favs().filter((d) => !same(o, d)),
+      L = all
+        .filter((d) => shown(o, d))
         .map((d) => ({ d, b: i >= 0 ? { ...price(o, d, i), i } : best(o, d) }))
         .sort((x, y) => x.b.p - y.b.p),
-      skip = favs().length - L.length;
+      skip = favs().length - all.length,
+      none = all.filter((d) => !shown(o, d));
     $('hopt').innerHTML =
       [
         ['ow', '片道'],
@@ -490,7 +531,9 @@
           ([m, t]) =>
             `<button class="chip" data-mode="${m}" aria-pressed="${saved.mode === m}">${t}</button>`,
         )
-        .join('') + (saved.mode === 'rt' ? `<select id="hn" aria-label="泊数">${nightSel()}</select>` : '');
+        .join('') +
+      (saved.mode === 'rt' ? `<select id="hn" aria-label="泊数">${nightSel()}</select>` : '') +
+      dirChip();
     $('hd').value = S.date;
     $('hd').min = D[0].iso;
     $('hd').max = D[DAYS - 1].iso;
@@ -506,7 +549,10 @@
       (L.some((x) => x.b.s === 's') ? sampleNote() : '') +
       (skip ? ` ${A[o].port}と同じ都市の行き先は省いています。` : '');
     $('favs').innerHTML =
-      L.map((x) => card(o, x.d, x.b, i >= 0)).join('') ||
+      L.map((x) => card(o, x.d, x.b, i >= 0)).join('') +
+        (none.length
+          ? `<p class="none"><b>${A[o].port}から直行便がない行き先</b><br>${none.map((d) => esc(name(d))).join('、')}</p>`
+          : '') ||
       '<p style="padding:24px 0">お気に入りの行き先がまだありません。検索で☆を押すと、ここに並びます。</p>';
   };
   const homeDate = (v) => {
@@ -526,6 +572,7 @@
     ALL.map((a) => [a.code, kana([a.city, a.en, a.port, a.country, a.sub, a.kw].join('|'))]),
   );
   const drawFilters = () => {
+    $('fdir').innerHTML = dirChip();
     $('tags').innerHTML = Object.entries(TAGS)
       .map(
         ([k, t]) => `<button class="chip" data-tag="${k}" aria-pressed="${S.tags.includes(k)}">${t}</button>`,
@@ -548,6 +595,7 @@
     const hit = ALL.filter(
       (a) =>
         !same(o, a.code) &&
+        shown(o, a.code) &&
         (q ? a.code.toLowerCase() === q || KEY.get(a.code).includes(q) : inPath(a, S.path)) &&
         S.tags.every((t) => a.tags.includes(t)),
     )
@@ -630,7 +678,7 @@
     const q = Object.keys(saved.quotes).length,
       f = Object.keys(saved.fares).length;
     $('srcs').textContent =
-      `自分の記録 ${q}件、取得した運賃 ${f}路線${saved.got ? `(${saved.got}更新、Aviasales)` : ''}。それ以外は「約」を付けた推定です。推定は距離と時期から計算した目安で、実際の運賃ではありません。価格を記録した路線は、その額に合わせて推定も補正します。`;
+      `自分の記録 ${q}件、取得した運賃 ${f}路線${saved.got ? `(${saved.got}更新、Aviasales)` : ''}。それ以外は「約」を付けた推定です。推定は直行便がある路線だけに出し、距離と時期から計算した目安です。実際の運賃ではありません。価格を記録した路線は、その額に合わせて推定も補正します。`;
   };
 
   /* 日付別カレンダー */
@@ -652,16 +700,19 @@
       quantity: '1',
       locale: 'ja-JP',
       curr: 'JPY',
+      nonstoponly: saved.direct && flies(o, d) ? 'on' : 'off',
     }))
       q.set(k, v);
     return 'https://jp.trip.com/flights/showfarefirst?' + q;
   };
   const short = (b) =>
-    b.s === 's'
-      ? `約${(b.p / 10000).toFixed(1)}万`
-      : b.p < 100000
-        ? b.p.toLocaleString('ja-JP')
-        : (b.p / 10000).toFixed(1) + '万';
+    b.s === 'n'
+      ? 'ー'
+      : b.s === 's'
+        ? `約${(b.p / 10000).toFixed(1)}万`
+        : b.p < 100000
+          ? b.p.toLocaleString('ja-JP')
+          : (b.p / 10000).toFixed(1) + '万';
   const drawDlg = () => {
     const g = $('dlg');
     if (!S.open) {
@@ -676,19 +727,19 @@
       bm = best(o, d, S.mon),
       v = ix
         .map((i) => price(o, d, i))
-        .filter((x) => x.s !== 's')
+        .filter((x) => !guessed(x))
         .map((x) => x.p)
         .sort((x, y) => x - y),
       lo = v.length > 3 ? v[Math.floor(v.length / 3)] : 0,
       x = price(o, d, S.sel),
       mi = MONTHS.indexOf(S.mon);
-    g.innerHTML = `<div class="dh"><div><span class="rt">${o} → ${d}　${place(d)}</span><h2>${esc(name(d))}</h2><span class="rt">${tdt(tdiff(o, d))} ・ 飛行${hrs(o, d)}${purpose(d) ? ' ・ ' + purpose(d) : ''}</span></div>${star(d)}<button id="cl" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
- <div class="db"><p>${b.s === 's' ? `${label()}の実際の価格はまだありません。「約」は推定です。` : `${label()}で確認できた最安 <span class="n" style="font-size:28px">${yen(b.p)}</span> ${md(b.i)}`}</p>
+    g.innerHTML = `<div class="dh"><div><span class="rt">${o} → ${d}　${place(d)}</span><h2>${esc(name(d))}</h2><span class="rt">${tdt(tdiff(o, d))} ・ ${hrs(o, d)}${purpose(d) ? ' ・ ' + purpose(d) : ''}</span></div>${star(d)}<button id="cl" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+ <div class="db"><p>${b.s === 'n' ? '直行便がない路線です。経由便は乗り継ぎで大きく変わるため、推定は出していません。' : b.s === 's' ? `${label()}の実際の価格はまだありません。「約」は推定です。` : `${label()}で確認できた最安 <span class="n" style="font-size:28px">${yen(b.p)}</span> ${md(b.i)}`}</p>
  <div class="mo"><button class="chip" data-mon="${mi - 1}" ${mi ? '' : 'disabled style="opacity:.3"'}>前の月</button><h2>${+S.mon.slice(0, 4)}年${+S.mon.slice(5)}月</h2><button class="chip" data-mon="${mi + 1}" ${mi < MONTHS.length - 1 ? '' : 'disabled style="opacity:.3"'}>次の月</button></div>
  <div class="cal">${[...WD].map((w) => `<span>${w}</span>`).join('')}${'<i></i>'.repeat(D[ix[0]].w)}${ix
    .map((i) => {
      const p = price(o, d, i);
-     return `<button data-day="${i}" aria-pressed="${i === S.sel}" class="${p.s === 's' ? 'es' : i === bm.i ? 'best' : p.p <= lo ? 'lo' : ''} ${p.s === 'q' ? 'rec' : ''}">${D[i].d}<span class="n">${short(p)}</span></button>`;
+     return `<button data-day="${i}" aria-pressed="${i === S.sel}" class="${guessed(p) ? 'es' : i === bm.i ? 'best' : p.p <= lo ? 'lo' : ''} ${p.s === 'q' ? 'rec' : ''}">${D[i].d}<span class="n">${short(p)}</span></button>`;
    })
    .join('')}</div>
  <div class="pick"><div><b>${esc(name(o))} → ${esc(name(d))}</b><br><b>${md(S.sel)}出発${saved.mode === 'rt' ? `、${md(S.sel + saved.nights)}帰国` : ''}</b><p><span class="n big">${money(x)}</span> <span class="m">${srcName(x.s)}</span></p></div>
@@ -899,6 +950,7 @@
       const a = x.a;
       if (
         !same(o, a.code) &&
+        shown(o, a.code) &&
         (a.code === S.gsel ||
           (a.t <= lim &&
             (S.gr === 'fav'
@@ -960,7 +1012,7 @@
     let arcs = 0;
     for (const x of seen) {
       const s = x.a.code === S.gsel,
-        r = place(x.p, `${tag(x.a)}  ${money(x.b)}`, s ? 1 : 0);
+        r = place(x.p, `${tag(x.a)}  ${x.b.s === 'n' ? '経由' : money(x.b)}`, s ? 1 : 0);
       if (r && !s && arcs++ < 40) arc(x.c, false);
       hits.push({ k: x.a.code, p: x.p, r });
       cx.beginPath();
@@ -1067,7 +1119,7 @@
       D.slice(0, DAYS)
         .map(
           (d, i) =>
-            `<button data-date="${d.iso}" aria-pressed="${d.iso === S.date}" class="${d.w === 0 ? 'su' : ''}${c && top.s !== 's' && top.i === i ? ' lo' : ''}"><span>${d.d === 1 || !i ? `<em>${d.m}月</em>` : WD[d.w]}</span><b>${d.d}</b>${c ? `<i style="height:${3 + ((v[i] - mn) / (mx - mn || 1)) * 15}px"></i><span>${short(b[i])}</span>` : ''}</button>`,
+            `<button data-date="${d.iso}" aria-pressed="${d.iso === S.date}" class="${d.w === 0 ? 'su' : ''}${c && !guessed(top) && top.i === i ? ' lo' : ''}"><span>${d.d === 1 || !i ? `<em>${d.m}月</em>` : WD[d.w]}</span><b>${d.d}</b>${c ? `<i style="height:${3 + (b[i].s === 'n' ? 0 : (v[i] - mn) / (mx - mn || 1)) * 15}px"></i><span>${short(b[i])}</span>` : ''}</button>`,
         )
         .join('');
     el.scrollLeft = x;
@@ -1086,7 +1138,7 @@
   const drawGlobe = () => {
     const o = home(),
       c = S.gsel;
-    $('g1').innerHTML = homeChips();
+    $('g1').innerHTML = homeChips() + dirChip();
     $('gd').value = S.date;
     $('gd').min = D[0].iso;
     $('gd').max = D[DAYS - 1].iso;
@@ -1115,7 +1167,7 @@
         lo = best(o, c),
         df = b.p - lo.p;
       $('gc').innerHTML =
-        `<div class="g"><div><span class="rt">${o} → ${c}　${place(c)}</span><h3>${esc(name(c))}</h3><p><span class="n">${money(b)}</span> <span class="m">${when || b.s === 's' ? '' : md(b.i) + 'が最安'}</span></p>${when ? `<p>${when}</p>` : ''}<p class="m">${b.s === 's' ? '推定。実際の価格は未確認' : when ? (df > 0 ? `確認できた最安より+${yen(df)}` : srcName(b.s)) : `${tdt(tdiff(o, c))} ・ ${hrs(o, c)}`}</p></div><div class="ac"><button class="by" data-open="${o}-${c}">日付別</button>${star(c)}</div></div>`;
+        `<div class="g"><div><span class="rt">${o} → ${c}　${place(c)}</span><h3>${esc(name(c))}</h3><p><span class="n">${money(b)}</span> <span class="m">${when || guessed(b) ? '' : md(b.i) + 'が最安'}</span></p>${when ? `<p>${when}</p>` : ''}<p class="m">${guessed(b) ? srcName(b.s) + (b.s === 's' ? ` ・ ${hrs(o, c)}` : '') : when ? (df > 0 ? `確認できた最安より+${yen(df)}` : srcName(b.s)) : `${tdt(tdiff(o, c))} ・ ${hrs(o, c)}`}</p></div><div class="ac"><button class="by" data-open="${o}-${c}">日付別</button>${star(c)}</div></div>`;
     } else
       $('gc').innerHTML =
         `<p class="hint">${when ? `<b>${when}</b>の価格を表示中` : '日付を選ぶと、その日の価格になります'}<span class="m">${label()}${sam}</span></p>`;
@@ -1343,7 +1395,13 @@
     } else if (t.id === 'hprev' || t.id === 'hnext')
       homeDate(D[dayOf(S.date) + (t.id === 'hnext' ? 1 : -1)].iso);
     else if (t.id === 'hclr') homeDate('');
-    else if (x.home) setHome(x.home);
+    else if (x.dir) {
+      saved.direct = !saved.direct;
+      if (ready) conf();
+      S.gsel = '';
+      drawSearch.sig = '';
+      changed();
+    } else if (x.home) setHome(x.home);
     else if (x.gr !== undefined) go(x.gr);
     else if (x.ga !== undefined) area(x.ga);
     else if (x.sw) open(x.sw);
@@ -1493,7 +1551,10 @@
     }
     draw();
     connect();
-    if (ALONE) loadFares();
+    if (ALONE) {
+      loadFares();
+      loadDirect();
+    }
   };
   window.claude?.hot?.snapshot(() => ({ S }));
   window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);

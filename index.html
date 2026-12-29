@@ -30,7 +30,7 @@ select,.in{height:48px;border:1px solid var(--line);border-radius:14px;backgroun
 .list{display:grid;gap:14px;padding-block:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px 26px;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:14px;align-items:center;box-shadow:0 2px 10px #0e26300a}
 .inf{text-align:left;display:grid;gap:3px}.inf strong{font-size:24px}.pr .n{display:block;color:var(--hot);font-size:31px;line-height:1.2}.pr{min-width:118px}
-.pr.est .n{color:var(--mute);font-weight:500}.card.day{grid-template-columns:minmax(0,1fr) auto auto auto auto}a.by{display:grid;place-items:center;text-decoration:none;color:var(--hot)}
+.pr.no .n{font-size:19px!important}.none{color:var(--mute);padding:6px 4px;font-size:15px}.none b{color:var(--ink)}.pr.est .n{color:var(--mute);font-weight:500}.card.day{grid-template-columns:minmax(0,1fr) auto auto auto auto}a.by{display:grid;place-items:center;text-decoration:none;color:var(--hot)}
 .by{border:1px solid var(--line);background:var(--card);border-radius:18px;height:60px;padding:0 18px;font-weight:700;font-size:18px;white-space:nowrap}
 .star{width:60px;height:60px;border-radius:18px;background:var(--cream);display:grid;place-items:center;flex:none}.star svg{width:27px;height:27px;fill:none;stroke:var(--sun);stroke-width:1.600;stroke-linejoin:round}.star[aria-pressed=true] svg{fill:var(--sun)}
 @media(max-width:620px){.card{grid-template-columns:minmax(0,1fr) auto;padding:16px 16px 14px;gap:10px 12px;border-radius:20px}.pr{min-width:0;text-align:right}.pr .n{font-size:27px}.inf strong{font-size:22px}.by{height:46px;border-radius:14px;font-size:16px}.star{width:58px;height:46px;border-radius:14px;justify-self:end}.card.day{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 58px}.card.day .inf{grid-column:1/-1;grid-row:1}.card.day .pr{grid-column:1/-1;grid-row:2;display:flex;gap:10px;align-items:baseline;text-align:left}}
@@ -49,7 +49,7 @@ select,.in{height:48px;border:1px solid var(--line);border-radius:14px;backgroun
 .bar{display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center}
 </style><div class="w"><div class="top"><h1>行き先をさがす</h1><input id="q" class="in" type="search" placeholder="都市名・空港名・国名・コード" aria-label="空港を検索" autocomplete="off"><div class="lb"><span>出発する拠点</span><div class="chips" data-homes></div></div><div class="steps" id="crumb"></div></div>
 <div class="kids" id="kids" style="padding-top:8px"></div><p><button id="allk" class="lk"></button></p>
-<h2 style="padding:14px 0 10px">旅の目的</h2><div class="chips" id="tags"></div>
+<h2 style="padding:14px 0 10px">旅の目的</h2><div class="chips" id="tags"></div><div class="chips" id="fdir" style="padding-top:10px"></div>
 <div class="flt"><label>出発日<input class="in" type="date" id="fd"></label><label>時期<select id="fm"></select></label>
 <label><span>値段 <span id="lp"></span></span><input type="range" id="fp" min="10000" max="300000" step="5000"></label>
 <label><span>時差 <span id="lt"></span></span><input type="range" id="ft" min="0" max="13" step="1"></label>
@@ -73,7 +73,7 @@ select,.in{height:48px;border:1px solid var(--line);border-radius:14px;backgroun
 <div><h2>お気に入りの行き先</h2><div class="chips" id="fl"></div></div>
 <div><h2>片道・往復</h2><div class="chips" id="modes"></div><p class="m">往復は、行きと帰りの片道価格を足した額です。</p></div>
 <div><h2>別の端末に移す</h2><p>登録した拠点、お気に入り、記録した価格はこの端末に保存されます。別の端末やホーム画面のアプリに移すときは、コードをコピーして、移す先で貼り付けてください。</p><div class="chips"><input class="in" id="code" readonly aria-label="引っ越しコード" style="flex:1 1 180px"><button class="chip" id="copy">コピー</button></div><div class="chips"><input class="in" id="incode" placeholder="コードを貼り付け" aria-label="コードを貼り付け" autocomplete="off" style="flex:1 1 180px"><button class="chip" id="load">読み込む</button></div><p class="m">読み込むと、その端末の登録内容は置き換わります。</p></div>
-<div><h2>表示している価格</h2><p id="srcs"></p><p class="m">飛行時間は距離からの目安です。便の有無と実際の価格はTrip.comで確認してください。空港データはOurAirports、地図と地名はNatural Earthと国土地理院「地球地図日本」を加工しています。</p></div></div></section>
+<div><h2>表示している価格</h2><p id="srcs"></p><p class="m">直行便の一覧は公開データ(airline-route-data、週1回更新)によるもので、季節便や運休は反映が遅れることがあります。実際の便と価格はTrip.comで確認してください。空港データはOurAirports、地図と地名はNatural Earthと国土地理院「地球地図日本」を加工しています。</p></div></div></section>
 </main>
 
 <style>
