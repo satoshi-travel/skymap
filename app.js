@@ -158,6 +158,8 @@
         const l = LEAD.findIndex((n) => i < n) + 1 || 5;
         return M.S[k][(x.m - 1) * 2 + (x.d > 15 ? 1 : 0)] + M.W[k][x.w] + M.L[k][l];
       })),
+    /* 日本のどこかから実績がある都市 */
+    reach = (M) => (effs['to' + saved.stops] ??= new Set(Object.keys(M.R).map((k) => k.slice(4)))),
     model = (o, d) => {
       const id = o + d;
       if (nearBy[id] !== undefined) return nearBy[id];
@@ -166,7 +168,12 @@
         k = kindOf(o, d),
         known = M?.R[c],
         far = A[d];
-      if (!M || (known === undefined && (far.t > 2 || !(far.country in M.c) || (!k && !flies(o, d))))) return (nearBy[id] = null);
+      if (
+        !M ||
+        (known === undefined &&
+          ((far.t > 2 && !reach(M).has(far.cc)) || !(far.country in M.c) || (!k && !flies(o, d))))
+      )
+        return (nearBy[id] = null);
       const e = effOf(M, k),
         base =
           known ??
@@ -464,7 +471,7 @@
       b.s === 'n'
         ? ''
         : [
-            b.s === 'e' ? '目安' : '',
+            b.s === 'e' ? (b.known ? '目安' : '大まかな目安') : '',
             b.s === 'f' ? (b.t ? `乗継${b.t}回` : '直行') : '',
             air(b.air),
             fresh(b) ? '要再確認' : '',
@@ -685,10 +692,10 @@
     try {
       const x = await fetch(FARES, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null));
       if (!x?.ow) throw 0;
-      const take = (t) => {
+      const take = (t, ok = okRoute) => {
         const o = {};
         for (const k in t || {})
-          if (okRoute(k)) {
+          if (ok(k)) {
             o[k] = {};
             for (const d in t[k]) {
               const [p, n, c, at] = [t[k][d]].flat();
@@ -701,7 +708,8 @@
       saved.fares = take(x.ow);
       saved.rt = take(x.rt);
       saved.any = { ow: take(x.anyOw), rt: take(x.anyRt) };
-      saved.city = { ow: take(x.cityOw), any: take(x.cityAny) };
+      const town = (k) => /^[A-Z]{3}-[A-Z]{3}$/.test(k); // 都市コードどうし(OSA-TPEなど)
+      saved.city = { ow: take(x.cityOw, town), any: take(x.cityAny, town) };
       saved.est = x.est?.all?.S && x.est.rt ? x.est : null;
       saved.got = dm(x.updated);
       saved.old = Date.now() - new Date(x.updated) > 3 * 864e5;
