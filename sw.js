@@ -1,9 +1,10 @@
 // 一度開いた画面とデータを端末に残し、電波がないときも開けるようにする
-const CACHE = 'skymap-v5';
+const CACHE = 'skymap-v6';
 const FILES = [
   './',
   './app.js',
   './airports.js',
+  './photos.js',
   './airports.json',
   './direct.json',
   './world.json',
@@ -25,7 +26,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== 'skymap-photos').map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -35,6 +36,19 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   const font = /^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
+  // 写真は変わらないので、一度読んだら保存した分を使う
+  if (url.hostname === 'upload.wikimedia.org' && request.mode === 'cors') {
+    event.respondWith(
+      caches.open('skymap-photos').then(async (cache) => {
+        const saved = await cache.match(request);
+        if (saved) return saved;
+        const response = await fetch(request);
+        if (response.ok) cache.put(request, response.clone());
+        return response;
+      }),
+    );
+    return;
+  }
   if (request.method !== 'GET' || (url.origin !== location.origin && !font)) return;
   event.respondWith(
     fetch(request)
