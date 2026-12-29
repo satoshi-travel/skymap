@@ -1,0 +1,52 @@
+// 一度開いた画面とデータを端末に残し、電波がないときも開けるようにする
+const CACHE = 'skymap-v1';
+const FILES = [
+  './',
+  './app.js',
+  './airports.js',
+  './airports.json',
+  './world.json',
+  './world50.json',
+  './japan.json',
+  './vendor/d3.min.js',
+  './vendor/topojson.min.js',
+  './icons/icon-192.png',
+];
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => Promise.allSettled(FILES.map((file) => cache.add(file)))),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// まず通信し、つながらなければ保存した分を使う
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  const font = /^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
+  if (request.method !== 'GET' || (url.origin !== location.origin && !font)) return;
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(async () => {
+        const saved = await caches.match(request, { ignoreSearch: true });
+        return saved || (request.mode === 'navigate' ? caches.match('./') : Response.error());
+      }),
+  );
+});
