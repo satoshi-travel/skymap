@@ -1,0 +1,13 @@
+{
+  "origins": ["HND", "NRT", "KIX", "NGO", "FUK", "CTS", "OKA", "ISG"],
+  "detail": {
+    "origins": ["HND", "KIX", "ISG"],
+    "destinations": [
+      "TSA", "TPE", "KHH", "ICN", "GMP", "PUS", "CJU", "PVG", "PEK", "HKG", "MFM",
+      "BKK", "DMK", "HKT", "CNX", "SGN", "HAN", "DAD", "SIN", "KUL", "DPS", "MNL", "CEB",
+      "GUM", "SPN", "ROR", "HNL", "NAN", "NOU", "SYD", "CNS",
+      "FRA", "CDG", "LHR", "FCO", "HEL", "IST", "LAX", "JFK", "YVR",
+      "OKA", "MMY", "ISG", "CTS", "FUK", "KOJ", "SDJ", "KMI"
+    ]
+  }
+}
