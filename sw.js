@@ -1,5 +1,5 @@
 // 一度開いた画面とデータを端末に残し、電波がないときも開けるようにする
-const CACHE = 'skymap-v8';
+const CACHE = 'skymap-v9';
 const FILES = [
   './',
   './app.js',
