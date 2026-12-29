@@ -138,6 +138,15 @@
   const key = (o, d, i) =>
     `${o}-${d}-${D[i].iso}${saved.mode === 'rt' ? '-r' + saved.nights : ''}${saved.cabin === 'y' ? '' : '-' + saved.cabin}`;
   /* 片道と往復、泊数、クラスがすべて同じ価格だけを使う。片道2つを足して往復にはしない */
+  /* 都市単位の価格は、同じ都市の別の空港(羽田と成田など)の便かもしれない。
+     別の組み合わせにも直行便があるときだけ、そのことを表示する */
+  const mates = {},
+    twins = {},
+    twin = (o, d) =>
+      (twins[o + d] ??= (mates[A[o].cc] || []).some((x) =>
+        (mates[A[d].cc] || []).some((y) => (x !== o || y !== d) && flies(x, y)),
+      ));
+  for (const x of ALL) if (x.t < 4) (mates[x.cc] ??= []).push(x.code);
   const oneWay = (o, d, iso) => {
     const r = o + '-' + d,
       c = cityKey(o, d),
@@ -146,7 +155,7 @@
     const f = less(saved.fares[r]?.[iso], all && saved.any.ow[r]?.[iso]);
     if (f) return { p: f[0], s: 'f', t: f[1], air: f[2], at: f[3] };
     const g = less(saved.city.ow[c]?.[iso], all && saved.city.any[c]?.[iso]);
-    return g ? { p: g[0], s: 'f', t: g[1], at: g[3], town: true } : null;
+    return g ? { p: g[0], s: 'f', t: g[1], at: g[3], town: twin(o, d) } : null;
   };
   /* 目安。係数は scripts/model.mjs が毎日、見つかった運賃から作る。式もそちらと同じ */
   let nearBy = {},
@@ -474,6 +483,7 @@
             b.s === 'e' ? (b.known ? '目安' : '大まかな目安') : '',
             b.s === 'f' ? (b.t ? `乗継${b.t}回` : '直行') : '',
             air(b.air),
+            b.s === 'f' && b.town ? '別空港の場合あり' : '',
             fresh(b) ? '要再確認' : '',
           ]
             .filter(Boolean)
