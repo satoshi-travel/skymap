@@ -16,20 +16,16 @@ const months = Array.from({ length: 7 }, (_, i) =>
 );
 const ow = {};
 const rt = {};
-// 経由便も含めた最安値。値は [価格, 乗り継ぎ回数]
+// 値はどれも [価格, 乗り継ぎ回数, 航空会社]。ow・rt は直行便、anyOw・anyRt は経由便
 const anyOw = {};
 const anyRt = {};
 let calls = 0;
 let failed = 0;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const keep = (table, route, key, price) => {
+const keep = (table, route, key, value) => {
   const days = (table[route] ??= {});
-  if (!days[key] || price < days[key]) days[key] = price;
-};
-const keepAny = (table, route, key, price, stops) => {
-  const days = (table[route] ??= {});
-  if (!days[key] || price < days[key][0]) days[key] = [price, stops];
+  if (!days[key] || value[0] < days[key][0]) days[key] = value;
 };
 
 const ask = async (params) => {
@@ -64,18 +60,17 @@ const read = (rows) => {
     const price = Math.round(Number(row.price));
     const leave = String(row.departure_at || '').slice(0, 10);
     const stops = Math.max(Number(row.transfers) || 0, Number(row.return_transfers) || 0);
+    const value = [price, stops, String(row.airline || '')];
     if (!from || !to || !(price > 0) || leave < today) continue;
     if (row.currency && String(row.currency).toLowerCase() !== 'jpy') continue;
     const back = String(row.return_at || '').slice(0, 10);
     if (!back) {
-      if (stops) keepAny(anyOw, `${from}-${to}`, leave, price, stops);
-      else keep(ow, `${from}-${to}`, leave, price);
+      keep(stops ? anyOw : ow, `${from}-${to}`, leave, value);
       continue;
     }
     const nights = Math.round((Date.parse(back) - Date.parse(leave)) / 864e5);
     if (nights < 1 || nights > 14) continue;
-    if (stops) keepAny(anyRt, `${from}-${to}`, `${leave}-${nights}`, price, stops);
-    else keep(rt, `${from}-${to}`, `${leave}-${nights}`, price);
+    keep(stops ? anyRt : rt, `${from}-${to}`, `${leave}-${nights}`, value);
   }
 };
 
