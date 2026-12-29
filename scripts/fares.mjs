@@ -16,6 +16,9 @@ const months = Array.from({ length: 7 }, (_, i) =>
 );
 const ow = {};
 const rt = {};
+// 経由便も含めた最安値。値は [価格, 乗り継ぎ回数]
+const anyOw = {};
+const anyRt = {};
 let calls = 0;
 let failed = 0;
 
@@ -24,9 +27,13 @@ const keep = (table, route, key, price) => {
   const days = (table[route] ??= {});
   if (!days[key] || price < days[key]) days[key] = price;
 };
+const keepAny = (table, route, key, price, stops) => {
+  const days = (table[route] ??= {});
+  if (!days[key] || price < days[key][0]) days[key] = [price, stops];
+};
 
 const ask = async (params) => {
-  const url = `${API}?${new URLSearchParams({ currency: 'jpy', direct: 'true', limit: 1000, sorting: 'price', ...params })}`;
+  const url = `${API}?${new URLSearchParams({ currency: 'jpy', limit: 1000, sorting: 'price', ...params })}`;
   for (let turn = 0; turn < 3; turn++) {
     calls++;
     await sleep(WAIT * (1 + turn * 8));
@@ -56,16 +63,19 @@ const read = (rows) => {
     const to = row.destination_airport || row.destination;
     const price = Math.round(Number(row.price));
     const leave = String(row.departure_at || '').slice(0, 10);
-    if (Number(row.transfers) > 0 || Number(row.return_transfers) > 0) continue; // 直行便だけ
+    const stops = Math.max(Number(row.transfers) || 0, Number(row.return_transfers) || 0);
     if (!from || !to || !(price > 0) || leave < today) continue;
     if (row.currency && String(row.currency).toLowerCase() !== 'jpy') continue;
     const back = String(row.return_at || '').slice(0, 10);
     if (!back) {
-      keep(ow, `${from}-${to}`, leave, price);
+      if (stops) keepAny(anyOw, `${from}-${to}`, leave, price, stops);
+      else keep(ow, `${from}-${to}`, leave, price);
       continue;
     }
     const nights = Math.round((Date.parse(back) - Date.parse(leave)) / 864e5);
-    if (nights >= 1 && nights <= 14) keep(rt, `${from}-${to}`, `${leave}-${nights}`, price);
+    if (nights < 1 || nights > 14) continue;
+    if (stops) keepAny(anyRt, `${from}-${to}`, `${leave}-${nights}`, price, stops);
+    else keep(rt, `${from}-${to}`, `${leave}-${nights}`, price);
   }
 };
 
@@ -76,23 +86,28 @@ if (!TOKEN) {
 
 for (const month of months) {
   for (const oneWay of ['true', 'false']) {
-    for (const origin of origins) {
-      read(await ask({ origin, departure_at: month, one_way: oneWay }));
-    }
-    for (const origin of detail.origins) {
-      for (const destination of detail.destinations) {
-        if (origin === destination) continue;
-        read(await ask({ origin, destination, departure_at: month, one_way: oneWay }));
+    for (const direct of ['true', 'false']) {
+      const when = { departure_at: month, one_way: oneWay, direct };
+      for (const origin of origins) read(await ask({ origin, ...when }));
+      for (const origin of detail.origins) {
+        for (const destination of detail.destinations) {
+          if (origin !== destination) read(await ask({ origin, destination, ...when }));
+        }
       }
     }
   }
 }
 
 const count = (table) => Object.values(table).reduce((sum, days) => sum + Object.keys(days).length, 0);
-console.log(`呼び出し ${calls}回、失敗 ${failed}回、片道 ${count(ow)}件、往復 ${count(rt)}件`);
-if (!count(ow) && !count(rt)) {
+console.log(
+  `呼び出し ${calls}回、失敗 ${failed}回、片道 ${count(ow)}件、往復 ${count(rt)}件、経由 ${count(anyOw) + count(anyRt)}件`,
+);
+if (!count(ow) && !count(rt) && !count(anyOw) && !count(anyRt)) {
   console.error('運賃が1件も取れなかったため、前回のデータを残します。');
   process.exit(1);
 }
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, JSON.stringify({ updated: new Date().toISOString(), source: 'Aviasales', ow, rt }));
+writeFileSync(
+  out,
+  JSON.stringify({ updated: new Date().toISOString(), source: 'Aviasales', ow, rt, anyOw, anyRt }),
+);
