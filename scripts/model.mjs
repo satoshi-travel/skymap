@@ -179,7 +179,7 @@ export const estimate = (tables, airports, direct, today) => {
     byCity.forEach((t) => add(t, true));
     return box;
   };
-  const make = (ow, cityOw, rt) => {
+  const make = (ow, cityOw, rt, cityRt) => {
     const one = gather(ow, cityOw);
     const ends = (route) => [city[route.split('-')[0]], city[route.split('-')[1]]];
     const rows = Object.entries(one).flatMap(([route, days]) => {
@@ -190,7 +190,7 @@ export const estimate = (tables, airports, direct, today) => {
     // 往復は、行きと帰りの片道の目安の合計に対する割合で表す
     const gaps = [[], [], []];
     const byRoute = {};
-    for (const [route, days] of Object.entries(gather(rt, []))) {
+    for (const [route, days] of Object.entries(gather(rt, cityRt))) {
       const [a, b] = ends(route);
       for (const [key, p] of Object.entries(days)) {
         const leave = key.slice(0, 10);
@@ -216,7 +216,8 @@ export const estimate = (tables, airports, direct, today) => {
     [tables.ow, tables.anyOw],
     [tables.cityOw, tables.cityAny],
     [tables.rt, tables.anyRt],
+    [tables.cityRt, tables.cityRtAny],
   );
-  const [dir, rtDir] = make([tables.ow], [tables.cityOw], [tables.rt]);
+  const [dir, rtDir] = make([tables.ow], [tables.cityOw], [tables.rt], [tables.cityRt]);
   return { all, dir, rt: { all: rtAll, dir: rtDir } };
 };

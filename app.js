@@ -124,7 +124,7 @@
   let live = new Set();
   const index = () => {
     live = new Set(
-      [saved.quotes, saved.fares, saved.rt, saved.any.ow, saved.any.rt, saved.city.ow, saved.city.any]
+      [saved.quotes, saved.fares, saved.rt, saved.any.ow, saved.any.rt, ...Object.values(saved.city)]
         .flatMap(Object.keys)
         .map((k) => k.slice(0, 7)),
     );
@@ -244,6 +244,13 @@
           v = saved.stops === 'all' && saved.any.rt[o + '-' + d]?.[id],
           x = v && (!f || v[0] < f[0]) ? v : f;
         if (x) z = { p: x[0], s: 'f', t: x[1], air: x[2], at: x[3] };
+        else {
+          const c = cityKey(o, d),
+            g = saved.city.rt?.[c]?.[id],
+            h = saved.stops === 'all' && saved.city.anyRt?.[c]?.[id],
+            y = h && (!g || h[0] < g[0]) ? h : g;
+          if (y) z = { p: y[0], s: 'f', t: y[1], at: y[3], town: twin(o, d) };
+        }
       }
     }
     return (memo[k] = z || guess(o, d, i));
@@ -719,7 +726,12 @@
       saved.rt = take(x.rt);
       saved.any = { ow: take(x.anyOw), rt: take(x.anyRt) };
       const town = (k) => /^[A-Z]{3}-[A-Z]{3}$/.test(k); // 都市コードどうし(OSA-TPEなど)
-      saved.city = { ow: take(x.cityOw, town), any: take(x.cityAny, town) };
+      saved.city = {
+        ow: take(x.cityOw, town),
+        any: take(x.cityAny, town),
+        rt: take(x.cityRt, town),
+        anyRt: take(x.cityRtAny, town),
+      };
       saved.est = x.est?.all?.S && x.est.rt ? x.est : null;
       saved.got = dm(x.updated);
       saved.old = Date.now() - new Date(x.updated) > 3 * 864e5;
@@ -755,16 +767,34 @@
   };
 
   /* 部品 */
-  const photoUrl = (p) =>
-      `https://upload.wikimedia.org/wikipedia/commons/thumb/${p.split('/').map(encodeURIComponent).join('/')}/500px-${encodeURIComponent(p.slice(5))}`,
-    photo = (k) =>
+  const photoUrl = (p, w = 500) =>
+      `https://upload.wikimedia.org/wikipedia/commons/thumb/${p.split('/').map(encodeURIComponent).join('/')}/${w}px-${encodeURIComponent(p.slice(5))}`,
+    photo = (k, w) =>
       PHOTOS[k]
-        ? `<img src="${photoUrl(PHOTOS[k]).replace(/'/g, '%27')}" alt="" loading="lazy" decoding="async" crossorigin="anonymous">`
+        ? `<img src="${photoUrl(PHOTOS[k], w).replace(/'/g, '%27')}" alt="" loading="lazy" decoding="async" crossorigin="anonymous">`
         : '';
+  /* 行き先の写真: 都市 → 国 → 小地域 → 地域 の順に、あるものを使う */
+  const thumb = (d, w = 250) => {
+    const x = A[d],
+      k = [x.city, x.country, x.sub, x.region].find((k) => k && PHOTOS[k]);
+    return `<span class="th">${ICON(PLANE)}${k ? photo(k, w) : ''}</span>`;
+  };
+  const ICON = (p) => `<svg class="ic" viewBox="0 0 24 24">${p}</svg>`,
+    PLANE = '<path d="M21 3L3 10.500l6.500 3L12.500 20z"/><path d="M21 3L9.500 13.500"/>',
+    TAGI = {
+      b: '<path d="M12.500 9.500c.8 4 .6 7.500-.8 11M4 20.500h16M12.500 9.500C10 6.500 6.500 6.500 4 9.500M12.500 9.500c-3.500.500-5.500 2.500-5.500 5.500M12.500 9.500c2.500-3 6-3 8.500 0M12.500 9.500c3.500.500 5.500 2.500 5.500 5.500M12.500 9.500C12 6.500 13 4.500 15.500 3.500"/>',
+      f: '<path d="M6 3v6a2.500 2.500 0 0 0 5 0V3M8.500 3v18M17.500 21v-7.500H15V7c0-2.500 1-4 2.500-4z"/>',
+      w: '<path d="M3.500 9L12 3.500 20.500 9zM5 20.500h14M4 18h16M6.500 9v9M10.200 9v9M13.800 9v9M17.500 9v9"/>',
+      n: '<path d="M2.500 19.500l6.500-12 4 7 2.500-4 6 9zM6.800 11.500l2.200 1.500 2.200-1.500"/><circle cx="17.500" cy="5.500" r="1.800"/>',
+      c: '<path d="M3.500 20.500h17M5.500 20.500V9h5v11.500M10.500 20.500V4h8v16.500M13.300 7.500h2.400M13.300 11h2.400M13.300 14.500h2.400M7.300 12h1.400M7.300 15.500h1.400"/>',
+      s: '<path d="M5 8.500h14l1 12H4zM8.500 11V7a3.500 3.500 0 0 1 7 0v4"/>',
+      a: '<path d="M12 3.500a8.700 8.700 0 1 0 0 17.300c1.600 0 1.900-1.100 1.400-2.200-.6-1.400.2-2.700 1.800-2.700h2.300c2 0 3.300-1.400 3.300-3.500C20.800 7.300 17 3.500 12 3.500z"/><circle cx="7.800" cy="11.500" r="1"/><circle cx="11" cy="7.500" r="1"/><circle cx="15.700" cy="8.500" r="1"/>',
+      o: '<path d="M3.500 16C6 7 9 13 11.500 7.500S17 4 20.500 6.500M3.500 19.500c3-7 6-1.500 9-6.500s5-3.500 8-2.500M7 13v5M12 9v6M17 6.500V12"/>',
+    };
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const star = (c) => {
     const on = saved.favs.includes(c);
-    return `<button class="star" data-star="${c}" aria-pressed="${on}" aria-label="${esc(name(c))}を${on ? 'お気に入りから外す' : 'お気に入りに追加'}"><svg viewBox="0 0 24 24"><path d="M12 3.500l2.600 5.600 6.100.700-4.500 4.200 1.200 6L12 17l-5.400 3 1.200-6-4.500-4.200 6.100-.700z"/></svg></button>`;
+    return `<button class="star" data-star="${c}" aria-pressed="${on}" aria-label="${esc(name(c))}を${on ? 'お気に入りから外す' : 'お気に入りに追加'}"><svg viewBox="0 0 24 24"><path d="M12 20.300C6 16 3 12.700 3 9.100a4.700 4.700 0 0 1 9-2 4.700 4.700 0 0 1 9 2c0 3.600-3 6.900-9 11.200z"/></svg></button>`;
   };
   const place = (d) => (A[d].region === '日本' ? '日本' : A[d].country),
     purpose = (d) => [...A[d].tags].map((t) => TAGS[t]).join(' / ');
@@ -785,8 +815,40 @@
     day || b.s !== 'n'
       ? `<a class="by tc" target="_blank" rel="noopener noreferrer" href="${esc(link(o, d, b.i))}" aria-label="Trip.comで${esc(name(d))}の最新料金を確認">Trip.com</a>`
       : `<button class="by tc" data-open="${o}-${d}" aria-label="日付を選んでTrip.comで${esc(name(d))}の最新料金を確認">Trip.com</button>`;
+  /* 金額の「約」は小さく出す */
+  const cash = (b) => money(b).replace(/^約/, '<i>約</i>');
   const card = (o, d, b, day) =>
-    `<article class="card day"><div class="hd"><button class="inf" data-open="${o}-${d}"><span class="rt">${o} → ${d}　${place(d)}</span><strong>${esc(name(d))}</strong><span class="rt">${hrs(o, d)} ・ ${tdt(tdiff(o, d, day ? b.i : undefined))}</span></button><div class="pr${b.s === 'n' ? ' est no' : b.s === 'e' ? ' est' : ''}"><span class="n">${money(b)}</span><span>${b.s === 'n' ? (saved.load === 'ok' || saved.cabin !== 'y' ? other(o, d) || 'Trip.comで検索できます' : '') : `${D[b.i].m}/${D[b.i].d}発 ・ ${b.s === 'q' ? srcName(b) + (fresh(b) ? '・要再確認' : '') : note(b)}`}</span></div></div><button class="by" data-open="${o}-${d}">日付別</button>${trip(o, d, b, day)}${star(d)}</article>`;
+    `<article class="card">${thumb(d)}<button class="inf" data-open="${o}-${d}"><span class="rt">${o} → ${d}　${place(d)}</span><strong>${esc(name(d))}</strong><span class="rt">${hrs(o, d)} ・ ${tdt(tdiff(o, d, day ? b.i : undefined))}</span></button>${star(d)}<div class="bt"><div class="pr${b.s === 'n' ? ' est no' : b.s === 'e' ? ' est' : ''}"><span class="n">${cash(b)}</span><span>${b.s === 'n' ? (saved.load === 'ok' || saved.cabin !== 'y' ? other(o, d) || 'Trip.comで検索できます' : '') : `${D[b.i].m}/${D[b.i].d}発 ・ ${b.s === 'q' ? srcName(b) + (fresh(b) ? '・要再確認' : '') : note(b)}`}</span></div><button class="by" data-open="${o}-${d}">日付別</button>${trip(o, d, b, day)}</div></article>`;
+  /* ホームの表: 行が行き先、列が登録した拠点。押すと、その拠点からの日付別を開く */
+  const cell = (o, d, b, low) => {
+    if (!b) return '<span class="pz no" style="display:grid;align-content:center">同じ都市</span>';
+    const sub =
+      b.s === 'n'
+        ? ''
+        : [
+            S.date ? '' : `${D[b.i].m}/${D[b.i].d}`,
+            b.s === 'e'
+              ? b.known
+                ? '目安'
+                : '大まかな目安'
+              : b.s === 'q'
+                ? '自分の記録'
+                : b.t
+                  ? `乗継${b.t}回`
+                  : '直行',
+            b.s === 'f' && b.town ? '別空港の場合あり' : '',
+            fresh(b) ? '要再確認' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+    return `<button class="pz${b.s === 'n' ? ' no' : b.s === 'e' ? ' es' : ''}${low ? ' lo' : ''}" data-open="${o}-${d}" aria-label="${A[o].port}から${esc(name(d))} ${money(b)} ${sub}"><span class="n">${cash(b)}</span><small>${sub}</small></button>`;
+  };
+  const row = (hs, d, bs) => {
+    const lo = Math.min(...bs.map((b) => b?.p ?? Infinity)),
+      o = home(),
+      from = same(o, d) ? hs.find((h) => !same(h, d)) : o;
+    return `<div class="tr"><button class="ds" ${S.edit ? `data-star="${d}"` : `data-open="${from}-${d}"`} aria-label="${esc(name(d))}${S.edit ? 'をお気に入りから外す' : 'の日付別の価格'}"><span style="position:relative;flex:none">${thumb(d)}${S.edit ? '<span class="rm" style="border-radius:8px">×</span>' : ''}</span><span><strong>${esc(A[d].city)}</strong><small>${multi(d) ? esc(A[d].port) : place(d)}</small></span></button>${hs.map((h, j) => cell(h, d, bs[j], bs[j] && bs[j].p === lo && lo < Infinity)).join('')}</div>`;
+  };
   const dirChip = () =>
     [
       ['all', '経由も含む'],
@@ -803,7 +865,7 @@
       )
       .join('') + `<button class="chip" data-v="setup" aria-label="拠点を追加・変更">＋</button>`;
   const monSel = (v) =>
-    `<option value="">いつでも(最安の日)</option>` +
+    `<option value="">いつでも(最安)</option>` +
     MONTHS.map((m) => `<option value="${m}"${m === v ? ' selected' : ''}>${+m.slice(5)}月</option>`).join('');
 
   /* 画面 */
@@ -877,6 +939,7 @@
     $('hd').value = S.date;
     $('hd').min = D[0].iso;
     $('hd').max = D[DAYS - 1].iso;
+    $('cb').classList.toggle('nd', i < 0);
     $('hprev').disabled = i <= 0;
     $('hnext').disabled = i < 0 || i >= DAYS - 1;
     $('hrl').hidden = $('hnl').hidden = !rt;
@@ -893,14 +956,19 @@
     $('hc').value = saved.cabin;
     $('hs1').textContent =
       i >= 0
-        ? `${md(i)}出発${rt ? `・${nightsT(saved.nights)}` : ''}`
-        : `${S.month ? +S.month.slice(5) + '月' : '半年以内'}の最安${rt ? `・${nightsT(saved.nights)}` : ''}`;
+        ? rt
+          ? `${D[i].m}/${D[i].d} → ${D[i + saved.nights].m}/${D[i + saved.nights].d}`
+          : `${md(i)}出発`
+        : `${S.month ? +S.month.slice(5) + '月' : '半年以内'}の最安・${rt ? '往復' : '片道'}`;
     $('hs2').textContent = [
-      rt ? '往復' : '片道',
-      `大人${saved.adults}人`,
-      CABIN[saved.cabin],
+      i >= 0 ? (rt ? '往復' : '片道') : '',
+      rt ? nightsT(saved.nights) : '',
       saved.stops === 'direct' ? '直行便だけ' : '経由も含む',
-    ].join('・');
+      `大人${saved.adults}人`,
+      saved.cabin === 'y' ? '' : CABIN[saved.cabin],
+    ]
+      .filter(Boolean)
+      .join('・');
     $('hsum').setAttribute('aria-expanded', !!S.cond);
     $('cond').hidden = !S.cond;
     $('hclr').hidden = i < 0;
@@ -915,17 +983,29 @@
   };
   const drawHome = () => {
     const o = home(),
-      all = favs().filter((d) => !same(o, d)),
-      L = all.map((d) => ({ d, b: pick(o, d) })).sort((x, y) => x.b.p - y.b.p || 0),
-      skip = favs().length - all.length;
+      hs = homes(),
+      L = favs()
+        .filter((d) => hs.some((h) => !same(h, d)))
+        .map((d) => ({ d, bs: hs.map((h) => (same(h, d) ? null : pick(h, d))) })),
+      at = hs.indexOf(o),
+      p = (x) => x.bs[at]?.p ?? Infinity;
+    L.sort((x, y) => p(x) - p(y) || 0);
     drawCond();
+    $('edit').hidden = !S.edit;
+    $('pen').setAttribute('aria-pressed', !!S.edit);
     $('note').textContent =
       (example() ? '例として4つの行き先を表示しています。お気に入りを追加すると入れ替わります。' : '') +
-      (L.some((x) => x.b.s === 'e') ? '「約」は、実際の運賃から計算した目安です。' : '') +
-      (skip ? ` ${A[o].port}と同じ都市の行き先は省いています。` : '');
-    $('favs').innerHTML =
-      L.map((x) => card(o, x.d, x.b, !!S.date)).join('') ||
-      '<p style="padding:24px 0">お気に入りの行き先がまだありません。検索で☆を押すと、ここに並びます。</p>';
+      (hs.length > 1 && L.length ? '青は、その行き先で一番安い拠点です。' : '') +
+      (L.some((x) => x.bs.some((b) => b?.s === 'e')) ? '「約」は、実際の運賃から計算した目安です。' : '') +
+      perHead();
+    $('favs').innerHTML = L.length
+      ? `<div class="tb" style="--k:${hs.length}"><div class="tr hh"><span>目的地</span>${hs
+          .map(
+            (h) =>
+              `<button data-home="${h}" aria-pressed="${h === o}" aria-label="${A[h].port}発の安い順に並べる"><u>${A[h].port} ${h}</u></button>`,
+          )
+          .join('')}</div>${L.map((x) => row(hs, x.d, x.bs)).join('')}</div>`
+      : '<p style="padding:24px 0">お気に入りの行き先がまだありません。検索で♡を押すと、ここに並びます。</p>';
   };
   const setWhen = (v) => {
     S.bad = '';
@@ -960,7 +1040,7 @@
       $('tags').innerHTML = Object.entries(TAGS)
         .map(
           ([k, t]) =>
-            `<button class="chip ph" data-tag="${k}" aria-pressed="${S.tags.includes(k)}">${photo(t)}<span>${t}</span></button>`,
+            `<button class="tg" data-tag="${k}" aria-pressed="${S.tags.includes(k)}">${ICON(TAGI[k])}<span>${t}</span></button>`,
         )
         .join('');
     $('q').value = S.q;
@@ -971,7 +1051,7 @@
   const drawSearch = () => {
     const o = home(),
       q = kana(S.q);
-    $('lp').textContent = S.max >= 300000 ? '上限なし' : yen(S.max) + 'まで';
+    $('lp').textContent = S.max >= 300000 ? '上限なし' : yen(S.max);
     $('lt').textContent = S.tz >= 13 ? '指定なし' : S.tz ? `${S.tz}時間以内` : 'なし';
     const pool = ALL.filter(
       (a) =>
@@ -1071,7 +1151,7 @@
     $('code').value = pack();
     const q = Object.keys(saved.quotes).length,
       f = new Set(
-        [saved.fares, saved.rt, saved.any.ow, saved.any.rt, saved.city.ow, saved.city.any].flatMap(
+        [saved.fares, saved.rt, saved.any.ow, saved.any.rt, ...Object.values(saved.city)].flatMap(
           Object.keys,
         ),
       ).size;
@@ -1151,7 +1231,7 @@
       lo = v.length > 3 ? v[Math.floor(v.length / 3)] : 0,
       x = price(o, d, S.sel),
       mi = MONTHS.indexOf(S.mon);
-    g.innerHTML = `<div class="dh"><div><span class="rt">${o} → ${d}　${place(d)}</span><h2>${esc(name(d))}</h2><span class="rt">${tdt(tdiff(o, d, S.sel))} ・ ${hrs(o, d)}${purpose(d) ? ' ・ ' + purpose(d) : ''}</span></div>${star(d)}<button id="cl" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    g.innerHTML = `<div class="dh">${thumb(d)}<div><span class="rt">${o} → ${d}　${place(d)}</span><h2>${esc(name(d))}</h2><span class="rt">${tdt(tdiff(o, d, S.sel))} ・ ${hrs(o, d)}${purpose(d) ? ' ・ ' + purpose(d) : ''}</span></div>${star(d)}<button id="cl" aria-label="閉じる"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
  <div class="db"><p>${b.s === 'n' ? `${label()}の価格はまだありません。日付を選ぶと、その日の条件でTrip.comを開けます。${other(o, d) ? `ほかの条件では、${other(o, d)}です。` : ''}` : `${label()}${b.s === 'e' ? 'の最安の目安' : 'で見つかった最安'} <span class="n" style="font-size:28px">${money(b)}</span> ${md(b.i)}出発`}</p>
  <div class="mo"><button class="chip" data-mon="${mi - 1}" ${mi ? '' : 'disabled style="opacity:.3"'}>前の月</button><h2>${+S.mon.slice(0, 4)}年${+S.mon.slice(5)}月</h2><button class="chip" data-mon="${mi + 1}" ${mi < MONTHS.length - 1 ? '' : 'disabled style="opacity:.3"'}>次の月</button></div>
  <p class="m">数字だけの日は見つかった運賃、「約」の日は目安です。</p><div class="cal">${[...WD].map((w) => `<span>${w}</span>`).join('')}${'<i></i>'.repeat(D[ix[0]].w)}${ix
@@ -1193,11 +1273,6 @@
     proj = d3.geoOrthographic().clipAngle(90);
   const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches,
     LL = (c) => [A[c].lon, A[c].lat];
-  const stars = Array.from({ length: 110 }, (_, i) => [
-    hash('x' + i),
-    hash('y' + i),
-    hash('r' + i) * 1.3 + 0.4,
-  ]);
   const prep = (w, skip) =>
     topojson
       .feature(w, w.objects.countries)
@@ -1210,10 +1285,104 @@
         walk(f.geometry.coordinates);
         return { f, c, r };
       });
+  /* 地球は、上の操作欄と下のカードの間に収める */
   const base = () => {
     const W = cv.clientWidth,
-      H = cv.clientHeight;
-    return { W, H, R: Math.min(W * 0.45, (H - 410) * 0.5), X: W / 2, Y: 122 + (H - 410) / 2 };
+      H = cv.clientHeight,
+      t = $('gp').offsetHeight,
+      b = $('dock').offsetTop || H - 230,
+      h = Math.max(160, b - t - 44);
+    return {
+      W,
+      H,
+      R: Math.min(W * 0.46, h * 0.5 - 6, 330),
+      X: W / 2,
+      Y: t + 44 + h / 2,
+      top: t + 52,
+      low: b,
+      h,
+    };
+  };
+  /* 衛星写真の地球(WebGL)。使えない端末では、下の paint が単色の地図だけを描く */
+  let sky = null;
+  const wake = () => {
+    if (sky !== null) return;
+    sky = false;
+    const c = document.createElement('canvas'); // 画面には出さず、描いた結果を cv に写す
+    c.width = cv.width;
+    c.height = cv.height;
+    const g = c.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+    });
+    if (!g) return;
+    const sh = (t, s) => {
+        const x = g.createShader(t);
+        g.shaderSource(x, s);
+        g.compileShader(x);
+        return x;
+      },
+      pr = g.createProgram();
+    g.attachShader(pr, sh(g.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+    g.attachShader(
+      pr,
+      sh(
+        g.FRAGMENT_SHADER,
+        `precision highp float;uniform vec3 c;uniform vec2 r;uniform float px,fade;uniform sampler2D t;
+void main(){vec2 q=(gl_FragCoord.xy-c.xy)/c.z;float d=length(q);
+if(d>1.){float a=exp(-(d-1.)*16.)*.55*(1.-smoothstep(1.12,1.22,d));gl_FragColor=vec4(vec3(.42,.74,1.)*a*fade,a*fade);return;}
+float z=sqrt(1.-d*d),s=sin(r.y),k=cos(r.y);float la=asin(clamp(z*s+q.y*k,-1.,1.)),lo=r.x+atan(q.x,z*k-q.y*s);
+vec3 e=texture2D(t,vec2(fract(lo/6.2831853+.5),.5-la/3.1415927)).rgb;
+float l=clamp(dot(normalize(vec3(-.42,.5,.76)),vec3(q,z)),0.,1.);
+e*=.9+.24*l;e+=pow(l,14.)*.13;e=mix(e,vec3(.62,.86,1.),pow(1.-z,2.6)*.75);
+float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
+      ),
+    );
+    g.linkProgram(pr);
+    if (!g.getProgramParameter(pr, g.LINK_STATUS)) return;
+    g.useProgram(pr);
+    g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+    g.enableVertexAttribArray(0);
+    g.bindAttribLocation(pr, 0, 'p');
+    g.vertexAttribPointer(g.getAttribLocation(pr, 'p'), 2, g.FLOAT, false, 0, 0);
+    const im = new Image();
+    im.onload = () => {
+      g.bindTexture(g.TEXTURE_2D, g.createTexture());
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, im);
+      for (const [k, v] of [
+        [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
+        [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
+        [g.TEXTURE_MIN_FILTER, g.LINEAR],
+        [g.TEXTURE_MAG_FILTER, g.LINEAR],
+      ])
+        g.texParameteri(g.TEXTURE_2D, k, v);
+      const u = (n) => g.getUniformLocation(pr, n),
+        U = [u('c'), u('r'), u('px'), u('fade')];
+      sky = (W, H, q, X, Y, R, fade) => {
+        if (c.width !== Math.round(W * q) || c.height !== Math.round(H * q)) {
+          c.width = Math.round(W * q);
+          c.height = Math.round(H * q);
+        }
+        g.viewport(0, 0, c.width, c.height);
+        g.clearColor(0, 0, 0, 0);
+        g.clear(g.COLOR_BUFFER_BIT);
+
+        g.uniform3f(U[0], X * q, (H - Y) * q, R * q);
+        g.uniform2f(U[1], rad(-rot[0]), rad(-rot[1]));
+        g.uniform1f(U[2], 1.5 / (R * q));
+        g.uniform1f(U[3], fade);
+        g.drawArrays(g.TRIANGLES, 0, 3);
+        cx.drawImage(c, 0, 0, W, H);
+      };
+      tick();
+    };
+    im.src = 'earth.jpg';
+    c.addEventListener('webglcontextlost', () => {
+      sky = false;
+      tick();
+    });
   };
   const spot = (o, c) => {
     const f = d3.geoInterpolate(o, c),
@@ -1262,24 +1431,18 @@
     PT = ALL.map((a) => ({ a, c: [a.lon, a.lat] }));
   const paint = () => {
     raf = 0;
-    const { W, H, R: r0, X, Y } = base();
-    if (!W || S.v !== 'globe') return;
+    if (S.v !== 'globe') return;
+    const { W, H, R: r0, X, Y, top: hi, low } = base();
+    if (!W) return;
     const q = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(W * q) || cv.height !== Math.round(H * q)) {
       cv.width = Math.round(W * q);
       cv.height = Math.round(H * q);
     }
+    wake();
     load();
     cx.setTransform(q, 0, 0, q, 0, 0);
     cx.clearRect(0, 0, W, H);
-    cx.fillStyle = '#fff';
-    for (const [x, y, r] of stars) {
-      cx.globalAlpha = 0.2 + r * 0.3;
-      cx.beginPath();
-      cx.arc(x * W, y * H, r * 0.8, 0, 7);
-      cx.fill();
-    }
-    cx.globalAlpha = 1;
     const R = r0 * zoom;
     proj
       .scale(R)
@@ -1291,61 +1454,63 @@
       ]);
     const gp = d3.geoPath(proj, cx),
       cen = [-rot[0], -rot[1]];
-    if (zoom < 3) {
-      const g = cx.createRadialGradient(X, Y, R * 0.98, X, Y, R * 1.2);
-      g.addColorStop(0, '#a9c8ff80');
-      g.addColorStop(0.25, '#7ea6f030');
-      g.addColorStop(1, '#7ea6f000');
+    /* 引きは衛星写真、寄ると線の地図に切り替わる */
+    const near0 = sky ? Math.max(0, Math.min(1, (zoom - 2.2) / 1.6)) : 1;
+    if (sky && near0 < 1) sky(W, H, q, X, Y, R, 1);
+    if (zoom < 1.6) {
+      cx.save();
+      cx.translate(X, Y + R * 1.05);
+      cx.scale(1, 0.09);
+      const g = cx.createRadialGradient(0, 0, 0, 0, 0, R * 0.7);
+      g.addColorStop(0, '#2f7fd64d');
+      g.addColorStop(1, '#2f7fd600');
       cx.fillStyle = g;
-      cx.beginPath();
-      cx.arc(X, Y, R * 1.2, 0, 7);
-      cx.fill();
+      cx.fillRect(-R, -R, R * 2, R * 2);
+      cx.restore();
     }
-    {
-      const g = cx.createRadialGradient(X - R * 0.4, Y - R * 0.5, R * 0.05, X, Y, R);
-      g.addColorStop(0, '#2c4a78');
-      g.addColorStop(0.65, '#14233f');
-      g.addColorStop(1, '#0a1224');
-      cx.fillStyle = zoom < 3 ? g : '#14213a';
+    if (near0) {
+      cx.globalAlpha = near0;
+      cx.fillStyle = '#a9dcf7';
       cx.beginPath();
       cx.arc(X, Y, R, 0, 7);
       cx.fill();
+      cx.beginPath();
+      gp(grat);
+      cx.strokeStyle = '#ffffff70';
+      cx.lineWidth = 0.7;
+      cx.stroke();
     }
-    cx.beginPath();
-    gp(grat);
-    cx.strokeStyle = '#ffffff12';
-    cx.lineWidth = 0.7;
-    cx.stroke();
     const view = Math.min(
         1.56,
         Math.asin(Math.min(1, Math.hypot(Math.max(X, W - X), Math.max(Y, H - Y)) / R)) + 0.02,
       ),
       set = zoom >= 2.2 && fine && jp ? fine : world;
-    if (set) {
+    if (set && near0) {
       cx.beginPath();
       for (const x of set) if (d3.geoDistance(x.c, cen) - x.r < view) gp(x.f);
-      cx.fillStyle = S.gr === '日本' && zoom >= 2.2 ? '#26344d' : '#3d5273';
+      cx.fillStyle = S.gr === '日本' && zoom >= 2.2 ? '#dfe6e3' : '#d3e6bd';
       cx.fill();
-      cx.strokeStyle = '#a9c0e03d';
+      cx.strokeStyle = '#7f9b7a80';
       cx.lineWidth = 0.7;
       cx.stroke();
       if (set === fine) {
         cx.beginPath();
         gp(jp.land);
-        cx.fillStyle = '#50698f';
+        cx.fillStyle = '#c5e2a4';
         cx.fill();
-        cx.strokeStyle = '#c4d8f580';
+        cx.strokeStyle = '#6f9460';
         cx.lineWidth = 0.8;
         cx.stroke();
         if (zoom > 4) {
           cx.beginPath();
           gp(jp.borders);
-          cx.strokeStyle = '#c4d8f54d';
+          cx.strokeStyle = '#6f946080';
           cx.lineWidth = 0.8;
           cx.stroke();
         }
       }
     }
+    cx.globalAlpha = 1;
     const o = home(),
       O = LL(o),
       lim = S.gr === 'fav' ? 4 : S.gr ? 4 : zoom < 1.5 ? 1 : zoom < 2.4 ? 2 : zoom < 4 ? 3 : 4,
@@ -1358,15 +1523,15 @@
         return [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
       },
       cu = u(cen);
-    cx.fillStyle = '#bcd6ff';
+    cx.fillStyle = near0 > 0.5 ? '#3b5c8a' : '#ffffff';
     cx.globalAlpha = 0.5;
     for (const x of PT) {
       const v = (x.u ??= u(x.c));
       if (v[0] * cu[0] + v[1] * cu[1] + v[2] * cu[2] < cz) continue;
       const p = proj(x.c);
       if (!p || p[0] < -10 || p[0] > W + 10 || p[1] < -10 || p[1] > H + 10) continue;
-      cx.fillRect(p[0] - 0.8, p[1] - 0.8, 1.6, 1.6);
       const a = x.a;
+      if (a.t <= lim + 1) cx.fillRect(p[0] - 0.8, p[1] - 0.8, 1.6, 1.6);
       if (
         !same(o, a.code) &&
         shown(o, a.code) &&
@@ -1403,32 +1568,53 @@
           pen = 1;
         } else pen = 0;
       }
-      cx.strokeStyle = on ? '#ffb070' : '#dce9ff';
-      cx.globalAlpha = on ? 1 : 0.26;
-      cx.lineWidth = on ? 2.5 : 1;
+      cx.globalAlpha = on ? 1 : 0.5;
+      if (on) {
+        cx.strokeStyle = '#ffffffd9';
+        cx.lineWidth = 5.5;
+        cx.stroke();
+      }
+      cx.strokeStyle = '#1236c4';
+      cx.lineWidth = on ? 3 : 1.4;
       cx.stroke();
       cx.globalAlpha = 1;
     };
     hits = [];
-    const box = [[W - 60, H - 436, W, H - 334]],
+    const zb = document.querySelector('.zm'),
+      box = [[W - 62, low - zb.offsetHeight - 16, W, low]],
       tags = [],
-      top = S.gr && AR[S.gr] ? 164 : 114,
+      two = zoom < 2.2,
+      lh = two ? 40 : 25,
+      top = hi + (AR[S.gr] ? 50 : 0),
       free = (r) => box.every((b) => r[0] > b[2] || r[2] < b[0] || r[1] > b[3] || r[3] < b[1]);
     cx.textBaseline = 'middle';
-    cx.font = '500 13px Figtree,"Zen Kaku Gothic New",sans-serif';
-    const place = (p, t, k) => {
-      if (!wid.has(t)) wid.set(t, cx.measureText(t).width + 16);
-      const w = wid.get(t);
+    const F1 = '700 12px "Zen Kaku Gothic New",sans-serif',
+      F2 = '700 13px Figtree,"Zen Kaku Gothic New",sans-serif';
+    cx.font = F2;
+    const width = (t, f) => {
+      const k = f + t;
+      if (!wid.has(k)) {
+        cx.font = f;
+        wid.set(k, cx.measureText(t).width);
+      }
+      return wid.get(k);
+    };
+    /* 札: 引きでは名前と価格の2段、寄ったときは1段 */
+    const place = (p, t, v, k) => {
+      const wn = width(t, F1),
+        wv = v ? width(v, F2) : 0,
+        w = (two ? Math.max(wn, wv) : wn + (v ? wv + 7 : 0)) + 18,
+        h = v ? lh : 25;
       for (const [dx, dy] of [
-        [9, -12],
-        [-w - 9, -12],
+        [9, -h / 2],
+        [-w - 9, -h / 2],
         [-w / 2, 10],
-        [-w / 2, -34],
+        [-w / 2, -h - 10],
       ]) {
-        const r = [p[0] + dx, p[1] + dy, p[0] + dx + w, p[1] + dy + 24];
-        if (r[0] > 2 && r[2] < W - 2 && r[1] > top && r[3] < H - 190 && free(r)) {
-          box.push(r);
-          tags.push({ r, t, k });
+        const r = [p[0] + dx, p[1] + dy, p[0] + dx + w, p[1] + dy + h];
+        if (r[0] > 2 && r[2] < W - 2 && r[1] > top && r[3] < low - 6 && free(r)) {
+          box.push([r[0] - 2, r[1] - 2, r[2] + 2, r[3] + 2]);
+          tags.push({ r, t, v, k, wn });
           return r;
         }
       }
@@ -1436,46 +1622,59 @@
     };
     const near = d3.geoDistance(O, cen) < view,
       op = proj(O);
-    if (near) place(op, A[o].port + '発', 2);
+    if (near) place(op, A[o].port + '発', '', 2);
     if (S.gsel && A[S.gsel] && !same(o, S.gsel)) arc(LL(S.gsel), true);
-    let arcs = 0;
+    let arcs = 0,
+      named = 0;
     for (const x of seen) {
       const s = x.a.code === S.gsel,
-        r = place(x.p, x.b.s === 'n' ? tag(x.a) : `${tag(x.a)}  ${money(x.b)}`, s ? 1 : 0);
+        r =
+          s || (x.b.s === 'n' ? !two : S.gr || zoom > 1.35 || named++ < 11)
+            ? place(x.p, tag(x.a), x.b.s === 'n' ? '' : money(x.b), s ? 1 : 0)
+            : null;
       if (r && !s && x.b.s !== 'n' && arcs++ < 40) arc(x.c, false);
       hits.push({ k: x.a.code, p: x.p, r });
+      const ink = { q: '#0c8f72', f: '#1236c4', e: '#4f8df0', n: '#8b95a8' }[x.b.s],
+        z = s ? 7 : r ? 4.5 : x.b.s === 'n' ? 1.8 : 3;
       cx.beginPath();
-      cx.arc(x.p[0], x.p[1], s ? 11 : r ? 6.5 : 4, 0, 7);
-      const ink = { q: '#7fe3c4', f: '#ffb070', e: '#a9cbe0', n: '#64748d' }[x.b.s];
-      cx.fillStyle = ink + (x.b.s === 'n' ? '20' : '45');
-      cx.fill();
-      cx.beginPath();
-      cx.arc(x.p[0], x.p[1], s ? 5 : r ? 3 : 2, 0, 7);
+      cx.arc(x.p[0], x.p[1], z, 0, 7);
       cx.fillStyle = ink;
       cx.fill();
+      if (s || x.b.s !== 'n') {
+        cx.strokeStyle = '#fff';
+        cx.lineWidth = s ? 2.5 : 1.5;
+        cx.stroke();
+      }
     }
     if (near) {
       cx.beginPath();
-      cx.arc(op[0], op[1], 12, 0, 7);
-      cx.fillStyle = '#ffffff33';
+      cx.arc(op[0], op[1], 6, 0, 7);
+      cx.fillStyle = '#1236c4';
       cx.fill();
-      cx.beginPath();
-      cx.arc(op[0], op[1], 5, 0, 7);
-      cx.fillStyle = '#fff';
-      cx.fill();
+      cx.strokeStyle = '#fff';
+      cx.lineWidth = 3;
+      cx.stroke();
     }
     for (const g of tags) {
-      cx.fillStyle = g.k === 2 ? '#fff' : g.k ? '#0b7d64' : '#0a0f1cdb';
+      const [x0, y0, x1, y1] = g.r;
+      cx.save();
+      cx.shadowColor = '#0b153345';
+      cx.shadowBlur = 6;
+      cx.shadowOffsetY = 1.5;
+      cx.fillStyle = g.k ? '#1141d6' : '#fff';
       cx.beginPath();
-      cx.roundRect(g.r[0], g.r[1], g.r[2] - g.r[0], 24, 4);
+      cx.roundRect(x0, y0, x1 - x0, y1 - y0, 7);
       cx.fill();
-      if (!g.k) {
-        cx.strokeStyle = '#ffffff2e';
-        cx.lineWidth = 1;
-        cx.stroke();
+      cx.restore();
+      const m = (y0 + y1) / 2 + 1;
+      cx.font = F1;
+      cx.fillStyle = g.k ? '#fff' : '#0b1533';
+      cx.fillText(g.t, x0 + 9, g.v && two ? m - 8.5 : m);
+      if (g.v) {
+        cx.font = F2;
+        cx.fillStyle = g.k ? '#fff' : '#1141d6';
+        cx.fillText(g.v, two ? x0 + 9 : x0 + 16 + g.wn, two ? m + 8 : m);
       }
-      cx.fillStyle = g.k === 2 ? '#0b0f1a' : '#fff';
-      cx.fillText(g.t, g.r[0] + 8, (g.r[1] + g.r[3]) / 2 + 1);
     }
     if (S.gsel && A[S.gsel] && !same(o, S.gsel) && !calm()) {
       const at = spot(O, LL(S.gsel)),
@@ -1487,6 +1686,8 @@
         cx.translate(a[0], a[1]);
         cx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
         cx.fillStyle = '#fff';
+        cx.strokeStyle = '#1236c4';
+        cx.lineWidth = 1.5;
         cx.beginPath();
         cx.moveTo(13, 0);
         cx.lineTo(9, -2.2);
@@ -1508,6 +1709,7 @@
         cx.lineTo(9, 2.2);
         cx.closePath();
         cx.fill();
+        cx.stroke();
         cx.restore();
       }
       if (!document.hidden && !S.open) {
@@ -1569,18 +1771,11 @@
   const drawGlobe = () => {
     const o = home(),
       c = S.gsel;
-    $('g1').innerHTML = homeChips() + dirChip();
-    $('gd').value = S.date;
-    $('gd').min = D[0].iso;
-    $('gd').max = D[DAYS - 1].iso;
-    $('gm').innerHTML = monSel(S.month);
-    $('gt').textContent = saved.mode === 'rt' ? '往復' : '片道';
-    $('gt').dataset.mode = saved.mode === 'rt' ? 'ow' : 'rt';
-    $('gb').hidden = saved.mode !== 'rt' || !S.date;
-    if (saved.mode === 'rt' && S.date) {
-      $('gb').value = D[dayOf(S.date) + saved.nights].iso;
-      $('gb').min = S.date;
-    }
+    drawCond();
+    $('gh').innerHTML =
+      homes()
+        .map((h) => `<option value="${h}"${h === o ? ' selected' : ''}>${A[h].port}発</option>`)
+        .join('') + '<option value="+">拠点を変更…</option>';
     const keep = $('g2').scrollLeft,
       k3 = $('g3').scrollLeft;
     $('g2').innerHTML = [['', '世界'], ['fav', 'お気に入り'], ...REGIONS.map((r) => [r, r])]
@@ -1603,10 +1798,10 @@
         lo = best(o, c),
         df = b.p - lo.p;
       $('gc').innerHTML =
-        `<div class="g"><div><span class="rt">${o} → ${c}　${place(c)}</span><h3>${esc(name(c))}</h3><p><span class="n">${money(b)}</span> <span class="m">${when || guessed(b) ? '' : md(b.i) + 'が最安'}</span></p><p class="m">${[when, label(), note(b), when && !guessed(b) && df > 0 ? `最安より+${yen(df)}` : ''].filter(Boolean).join('・')}</p></div><div class="ac">${trip(o, c, b, !!S.date)}<button class="by" data-open="${o}-${c}">日付別</button>${star(c)}</div></div>`;
+        `<div class="g">${thumb(c)}<div><span class="rt">${o} → ${c}　${place(c)}</span><h3>${esc(name(c))}</h3><p><span class="n">${cash(b)}</span> <span class="m">${when || guessed(b) ? '' : md(b.i) + 'が最安'}</span></p><p class="m">${[when, label(), note(b), when && !guessed(b) && df > 0 ? `最安より+${yen(df)}` : ''].filter(Boolean).join('・')}</p></div><div class="ac">${star(c)}<button class="by tc" data-open="${o}-${c}">日付別</button></div></div>`;
     } else
       $('gc').innerHTML =
-        `<p class="hint">${when ? `<b>${when}</b>の価格を表示中` : '日付を選ぶと、その日の価格になります'}<span class="m">${label()}${S.max < 300000 ? `・${yen(S.max)}以内` : ''}</span><span class="lg"><i style="background:#ffb070"></i>見つかった運賃<i style="background:#3fb896"></i>自分の記録<i style="background:#a9cbe0"></i>目安</span><span class="m">線は位置関係で、直行便とは限りません</span></p>`;
+        `<p class="hint">${when ? `<b>${when}</b>の価格を表示中` : '日付を選ぶと、その日の価格になります'}<span class="m">${label()}${S.max < 300000 ? `・${yen(S.max)}以内` : ''}</span><span class="lg"><i style="background:#1236c4"></i>見つかった運賃<i style="background:#4f8df0"></i>目安<i style="background:#0c8f72"></i>自分の記録</span><span class="m">線は位置関係で、直行便とは限りません</span></p>`;
     drawDays();
     tick();
   };
@@ -1646,8 +1841,8 @@
       mx = Math.max(mx, Math.abs(q[0]));
       my = Math.max(my, Math.abs(q[1]));
     }
-    const { W, H, R } = base();
-    fly([-c[0], -c[1]], Math.max(1, Math.min(26, Math.min((W * 0.4) / mx, ((H - 410) * 0.5) / my) / R)));
+    const { W, h, R } = base();
+    fly([-c[0], -c[1]], Math.max(1, Math.min(26, Math.min((W * 0.4) / mx, (h * 0.48) / my) / R)));
   };
   const go = (r) => {
     S.gr = r;
@@ -1755,7 +1950,7 @@
     drawBases();
     for (const v of ['home', 'search', 'globe', 'setup']) $('v-' + v).hidden = v !== S.v;
     document
-      .querySelectorAll('nav button')
+      .querySelectorAll('.tab')
       .forEach((b) =>
         b.dataset.v === S.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'),
       );
@@ -1801,15 +1996,35 @@
   };
 
   $('crd').addEventListener('toggle', () => $('crd').open && !$('cr').innerHTML && drawCredits());
-  document.addEventListener('error', (e) => e.target.matches?.('.ph img') && e.target.remove(), true);
+  document.addEventListener('error', (e) => e.target.matches?.('.ph img,.th img') && e.target.remove(), true);
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
     const x = t.dataset;
     if (t.disabled) return;
-    if (x.v) {
+    if (t.id === 'pen') {
+      S.edit = !S.edit;
+      drawHome();
+    } else if (t.id === 'find') $('hit').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' });
+    else if (x.v) {
       S.v = x.v;
+      S.cond = S.edit = false;
       scrollTo(0, 0);
+      /* 地球儀を初めて開いたときは、お気に入りの1つ目を選んでおく */
+      if (x.v === 'globe' && !S.gsel && !S.gr && !S.seenGlobe) {
+        const o = home(),
+          c = favs()
+            .filter((d) => !same(o, d))
+            .sort((p, q) => pick(o, p).p - pick(o, q).p || 0)
+            .find((d) => dist(o, d) > 1500);
+        S.seenGlobe = true;
+        if (c) {
+          S.gsel = c;
+          draw();
+          face(o, c);
+          return;
+        }
+      }
       draw();
     } else if (x.date !== undefined) setDate(x.date);
     else if (t.id === 'allk') {
@@ -1960,19 +2175,21 @@
   document.addEventListener('change', (e) => {
     const i = e.target.id,
       v = e.target.value;
-    if (i === 'hm' || i === 'gm') {
+    if (i === 'gh') {
+      if (v === '+') {
+        S.v = 'setup';
+        draw();
+      } else setHome(v);
+    }
+    if (i === 'hm') {
       S.month = v;
       S.date = '';
       S.bad = '';
       draw();
     }
     if (i === 'hd') (setWhen(v), draw());
-    if (i === 'hr' || i === 'gb') {
+    if (i === 'hr') {
       setBack(v);
-      if (i === 'gb' && S.bad) {
-        toast(S.bad);
-        S.bad = '';
-      }
       if (ready) conf();
       changed();
     }
@@ -1984,7 +2201,6 @@
       if (ready) conf();
       changed();
     }
-    if (i === 'gd') setDate(v, true);
     if (i === 'fs') {
       S.sort = v;
       drawSearch();

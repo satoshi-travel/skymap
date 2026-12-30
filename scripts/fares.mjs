@@ -20,13 +20,16 @@ const months = Array.from({ length: 7 }, (_, i) =>
 const ow = {};
 const rt = {};
 // 値はどれも [価格, 乗り継ぎ回数, 航空会社, 見つかった日(1970年からの日数)]。
-// ow・rt は直行便、anyOw・anyRt は経由便、cityOw・cityAny は都市単位の片道(月ごとの一覧から)
+// ow・rt は直行便、anyOw・anyRt は経由便、cityOw・cityAny は都市単位の片道、
+// cityRt・cityRtAny は都市単位の往復(どちらも月ごとの一覧から)
 const anyOw = {};
 const anyRt = {};
 const cityOw = {};
 const cityAny = {};
+const cityRt = {};
+const cityRtAny = {};
 const DAY = Math.floor((Date.now() + 9 * 3600e3) / 864e5);
-const KEEP = 10; // 見つからなくなった運賃を残しておく日数
+const KEEP = 14; // 見つからなくなった運賃を残しておく日数
 let calls = 0;
 let failed = 0;
 
@@ -111,44 +114,58 @@ const cityOf = Object.fromEntries(airports.map((a) => [a[0], a[10]]));
 const directFile = new URL('../direct.json', import.meta.url);
 const direct = JSON.parse(readFileSync(directFile, 'utf8')).routes;
 const main = airports.filter((a) => a[5] !== '日本' && a[12] === 1).map((a) => a[10]);
+const TURN = 12;
+const second = [...new Set(airports.filter((a) => a[5] !== '日本' && a[12] === 2).map((a) => a[10]))].filter(
+  (c) => !main.includes(c),
+);
+const matrix = async (city, destination, month, oneWay) => {
+  const rows = await ask(
+    {
+      origin: city,
+      destination,
+      month: `${month}-01`,
+      one_way: String(oneWay),
+      limit: 31,
+      show_to_affiliates: 'false',
+    },
+    '/v2/prices/month-matrix',
+  );
+  for (const row of rows) {
+    const price = Math.round(Number(row.value));
+    const leave = String(row.depart_date || '').slice(0, 10);
+    const back = String(row.return_date || '').slice(0, 10);
+    const stops = Number(row.number_of_changes) || 0;
+    const found = Math.floor((Date.parse(row.found_at) + 9 * 3600e3) / 864e5) || DAY;
+    if (!(price > 0) || leave < today || !back !== oneWay) continue;
+    const nights = oneWay ? 0 : Math.round((Date.parse(back) - Date.parse(leave)) / 864e5);
+    if (!oneWay && (nights < 1 || nights > 14)) continue;
+    const table = oneWay ? (stops ? cityAny : cityOw) : stops ? cityRtAny : cityRt;
+    keep(table, `${city}-${destination}`, oneWay ? leave : `${leave}-${nights}`, [
+      price,
+      stops,
+      '',
+      Math.min(DAY, found),
+    ]);
+  }
+};
 for (const [city, wideCity] of Object.entries(cities.origins)) {
   const list = new Set(wideCity ? [...main, ...cities.extra] : []);
   for (const from in direct) {
     if (cityOf[from] === city) for (const to in direct[from]) if (cityOf[to]) list.add(cityOf[to]);
   }
+  // 海外の中規模の都市は数が多いので、TURN日で一巡するように分けて調べる
+  const more = wideCity ? second.filter((c, i) => i % TURN === DAY % TURN && !list.has(c)) : [];
   list.delete(city);
-  for (const destination of list) {
+  for (const destination of [...list, ...more]) {
     for (const month of months) {
-      const rows = await ask(
-        {
-          origin: city,
-          destination,
-          month: `${month}-01`,
-          one_way: 'true',
-          limit: 31,
-          show_to_affiliates: 'false',
-        },
-        '/v2/prices/month-matrix',
-      );
-      for (const row of rows) {
-        const price = Math.round(Number(row.value));
-        const leave = String(row.depart_date || '').slice(0, 10);
-        const stops = Number(row.number_of_changes) || 0;
-        const found = Math.floor((Date.parse(row.found_at) + 9 * 3600e3) / 864e5) || DAY;
-        if (!(price > 0) || leave < today || row.return_date) continue;
-        keep(stops ? cityAny : cityOw, `${city}-${destination}`, leave, [
-          price,
-          stops,
-          '',
-          Math.min(DAY, found),
-        ]);
-      }
+      await matrix(city, destination, month, true);
+      if (wideCity && list.has(destination)) await matrix(city, destination, month, false);
     }
   }
 }
 
 // 前回までに見つかった運賃を、今日見つからなかった日だけ引き継ぐ
-const tables = { ow, rt, anyOw, anyRt, cityOw, cityAny };
+const tables = { ow, rt, anyOw, anyRt, cityOw, cityAny, cityRt, cityRtAny };
 let kept = 0;
 if (existsSync(out)) {
   const old = JSON.parse(readFileSync(out, 'utf8'));
