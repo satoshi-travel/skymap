@@ -841,7 +841,7 @@
           ]
             .filter(Boolean)
             .join(' ');
-    return `<button class="pz${b.s === 'n' ? ' no' : b.s === 'e' ? ' es' : ''}${low ? ' lo' : ''}" data-open="${o}-${d}" aria-label="${A[o].port}から${esc(name(d))} ${money(b)} ${sub}"><span class="n">${cash(b)}</span><small>${sub}</small></button>`;
+    return `<button class="pz${b.s === 'n' ? ' no' : b.s === 'e' ? ' es' : ''}${low ? ' lo' : ''}" data-open="${o}-${d}" aria-label="${A[o].port}から${esc(name(d))} ${money(b)} ${sub}"><span class="n">${cash(b)}</span><small>${sub.replace(' 別空港', '<br>別空港')}</small></button>`;
   };
   const row = (hs, d, bs) => {
     const lo = Math.min(...bs.map((b) => b?.p ?? Infinity)),
