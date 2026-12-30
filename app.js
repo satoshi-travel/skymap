@@ -776,7 +776,7 @@
   /* 行き先の写真: 都市 → 国 → 小地域 → 地域 の順に、あるものを使う */
   const thumb = (d, w = 250) => {
     const x = A[d],
-      k = [x.city, x.country, x.sub, x.region].find((k) => k && PHOTOS[k]);
+      k = [d, x.city, x.country, x.sub, x.region].find((k) => k && PHOTOS[k]);
     return `<span class="th">${ICON(PLANE)}${k ? photo(k, w) : ''}</span>`;
   };
   const ICON = (p) => `<svg class="ic" viewBox="0 0 24 24">${p}</svg>`,
@@ -879,7 +879,7 @@
         ($('cr').innerHTML = files
           .map(
             (f) =>
-              `<li>${by[f].join('・')}: <a target="_blank" rel="noopener noreferrer" href="${esc(page(f))}">${esc(f.replace(/_/g, ' '))}</a>${info[f] ? ` ${esc(info[f])}` : ''}</li>`,
+              `<li>${by[f].map((k) => (A[k] ? A[k].port : k)).join('・')}: <a target="_blank" rel="noopener noreferrer" href="${esc(page(f))}">${esc(f.replace(/_/g, ' '))}</a>${info[f] ? ` ${esc(info[f])}` : ''}</li>`,
           )
           .join(''));
     put();
@@ -1304,6 +1304,33 @@
     };
   };
   /* 衛星写真の地球(WebGL)。使えない端末では、下の paint が単色の地図だけを描く */
+  /* 昼と夜。夜は濃紺の地球に街明かりが灯る */
+  let dark = false;
+  try {
+    dark = localStorage.getItem('skymap-night') === '1';
+  } catch {}
+  const INK = {
+    day: { q: '#0c8f72', f: '#1236c4', e: '#4f8df0', n: '#8b95a8' },
+    night: { q: '#4fe0b5', f: '#ffc45e', e: '#8fbcff', n: '#7484a6' },
+  };
+  const ink = (k) => INK[dark ? 'night' : 'day'][k];
+  const mood = () => {
+    const on = dark && S.v === 'globe';
+    document.body.classList.toggle('nt', on);
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', on ? '#0a1326' : '#ffffff');
+    $('dn').setAttribute('aria-pressed', dark);
+    $('dn').setAttribute('aria-label', dark ? '昼のモードにする' : '夜のモードにする');
+    $('dn').innerHTML = ICON(
+      dark
+        ? '<circle cx="12" cy="12" r="4.300"/><path d="M12 2.500v2.600M12 18.900v2.600M2.500 12h2.600M18.900 12h2.600M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M18.700 5.300l-1.800 1.800M7.100 16.900l-1.800 1.800"/>'
+        : '<path d="M20 14.200A8.300 8.300 0 0 1 9.800 4a8.300 8.300 0 1 0 10.200 10.200z"/>',
+    );
+  };
+  const STARS = Array.from({ length: 110 }, (_, i) => [
+    (i * 0.61803) % 1,
+    (i * i * 0.013 + i * 0.317) % 1,
+    ((i * 7) % 10) / 10,
+  ]);
   let sky = null;
   const wake = () => {
     if (sky !== null) return;
@@ -1329,14 +1356,14 @@
       pr,
       sh(
         g.FRAGMENT_SHADER,
-        `precision highp float;uniform vec3 c;uniform vec2 r;uniform float px,fade;uniform sampler2D t;
+        `precision highp float;uniform vec3 c;uniform vec2 r;uniform float px,fade,nt;uniform sampler2D t;
 void main(){vec2 q=(gl_FragCoord.xy-c.xy)/c.z;float d=length(q);
-if(d>1.){float a=exp(-(d-1.)*16.)*.55*(1.-smoothstep(1.12,1.22,d));gl_FragColor=vec4(vec3(.42,.74,1.)*a*fade,a*fade);return;}
+if(d>1.){float a=exp(-(d-1.)*16.)*.55*(1.-smoothstep(1.12,1.22,d));gl_FragColor=vec4(mix(vec3(.42,.74,1.),vec3(.36,.56,1.),nt)*a*fade,a*fade);return;}
 float z=sqrt(1.-d*d),s=sin(r.y),k=cos(r.y);float la=asin(clamp(z*s+q.y*k,-1.,1.)),lo=r.x+atan(q.x,z*k-q.y*s);
 vec3 e=texture2D(t,vec2(fract(lo/6.2831853+.5),.5-la/3.1415927)).rgb;
 float l=clamp(dot(normalize(vec3(-.42,.5,.76)),vec3(q,z)),0.,1.);
-e*=.9+.24*l;e+=pow(l,14.)*.13;e=mix(e,vec3(.62,.86,1.),pow(1.-z,2.6)*.75);
-float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
+e*=mix(.9+.24*l,.86+.3*l,nt);e+=pow(l,14.)*mix(.13,.05,nt);e=mix(e,mix(vec3(.62,.86,1.),vec3(.34,.52,.92),nt),pow(1.-z,2.6)*.75);
+float a=smoothstep(0.,px,1.-d);vec3 h=mix(vec3(.42,.74,1.),vec3(.36,.56,1.),nt)*.55;gl_FragColor=vec4(mix(h,min(e,1.),a),mix(.55,1.,a))*fade;}`,
       ),
     );
     g.linkProgram(pr);
@@ -1347,20 +1374,34 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
     g.enableVertexAttribArray(0);
     g.bindAttribLocation(pr, 0, 'p');
     g.vertexAttribPointer(g.getAttribLocation(pr, 'p'), 2, g.FLOAT, false, 0, 0);
-    const im = new Image();
-    im.onload = () => {
-      g.bindTexture(g.TEXTURE_2D, g.createTexture());
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, im);
-      for (const [k, v] of [
-        [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
-        [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
-        [g.TEXTURE_MIN_FILTER, g.LINEAR],
-        [g.TEXTURE_MAG_FILTER, g.LINEAR],
-      ])
-        g.texParameteri(g.TEXTURE_2D, k, v);
-      const u = (n) => g.getUniformLocation(pr, n),
-        U = [u('c'), u('r'), u('px'), u('fade')];
-      sky = (W, H, q, X, Y, R, fade) => {
+    const u = (n) => g.getUniformLocation(pr, n),
+      U = [u('c'), u('r'), u('px'), u('fade'), u('nt')],
+      tex = {};
+    /* 使う方の画像だけを読み込む */
+    const need = (k) => {
+      if (tex[k] !== undefined) return tex[k];
+      tex[k] = null;
+      const im = new Image();
+      im.onload = () => {
+        const x = g.createTexture();
+        g.bindTexture(g.TEXTURE_2D, x);
+        g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, im);
+        for (const [k, v] of [
+          [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
+          [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
+          [g.TEXTURE_MIN_FILTER, g.LINEAR],
+          [g.TEXTURE_MAG_FILTER, g.LINEAR],
+        ])
+          g.texParameteri(g.TEXTURE_2D, k, v);
+        tex[k] = x;
+        tick();
+      };
+      im.src = k + '.jpg';
+      return null;
+    };
+    sky = {
+      ready: () => !!need(dark ? 'night' : 'earth'),
+      draw: (W, H, q, X, Y, R) => {
         if (c.width !== Math.round(W * q) || c.height !== Math.round(H * q)) {
           c.width = Math.round(W * q);
           c.height = Math.round(H * q);
@@ -1368,17 +1409,16 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
         g.viewport(0, 0, c.width, c.height);
         g.clearColor(0, 0, 0, 0);
         g.clear(g.COLOR_BUFFER_BIT);
-
+        g.bindTexture(g.TEXTURE_2D, need(dark ? 'night' : 'earth'));
         g.uniform3f(U[0], X * q, (H - Y) * q, R * q);
         g.uniform2f(U[1], rad(-rot[0]), rad(-rot[1]));
         g.uniform1f(U[2], 1.5 / (R * q));
-        g.uniform1f(U[3], fade);
+        g.uniform1f(U[3], 1);
+        g.uniform1f(U[4], dark ? 1 : 0);
         g.drawArrays(g.TRIANGLES, 0, 3);
         cx.drawImage(c, 0, 0, W, H);
-      };
-      tick();
+      },
     };
-    im.src = 'earth.jpg';
     c.addEventListener('webglcontextlost', () => {
       sky = false;
       tick();
@@ -1429,6 +1469,21 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
           : a.city;
   const wid = new Map(),
     PT = ALL.map((a) => ({ a, c: [a.lon, a.lat] }));
+  let lamp = null;
+  const glow = () => {
+    if (lamp) return lamp;
+    lamp = document.createElement('canvas');
+    lamp.width = lamp.height = 48;
+    const x = lamp.getContext('2d'),
+      g = x.createRadialGradient(24, 24, 0, 24, 24, 24);
+    g.addColorStop(0, '#fff1c8');
+    g.addColorStop(0.16, '#ffcf73e0');
+    g.addColorStop(0.45, '#ff9f3a4d');
+    g.addColorStop(1, '#ff8a1f00');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 48, 48);
+    return lamp;
+  };
   const paint = () => {
     raf = 0;
     if (S.v !== 'globe') return;
@@ -1455,9 +1510,19 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
     const gp = d3.geoPath(proj, cx),
       cen = [-rot[0], -rot[1]];
     /* 引きは衛星写真、寄ると線の地図に切り替わる */
-    const near0 = sky ? Math.max(0, Math.min(1, (zoom - 2.2) / 1.6)) : 1;
-    if (sky && near0 < 1) sky(W, H, q, X, Y, R, 1);
-    if (zoom < 1.6) {
+    const near0 = sky && sky.ready() ? Math.max(0, Math.min(1, (zoom - 2.2) / 1.6)) : 1;
+    if (dark && zoom < 3) {
+      cx.fillStyle = '#dfe9ff';
+      for (const [x, y, s] of STARS) {
+        cx.globalAlpha = 0.25 + s * 0.55;
+        cx.beginPath();
+        cx.arc(x * W, y * H, 0.5 + s * 0.7, 0, 7);
+        cx.fill();
+      }
+      cx.globalAlpha = 1;
+    }
+    if (near0 < 1) sky.draw(W, H, q, X, Y, R);
+    if (!dark && zoom < 1.6) {
       cx.save();
       cx.translate(X, Y + R * 1.05);
       cx.scale(1, 0.09);
@@ -1470,13 +1535,13 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
     }
     if (near0) {
       cx.globalAlpha = near0;
-      cx.fillStyle = '#a9dcf7';
+      cx.fillStyle = dark ? '#0e1a34' : '#a9dcf7';
       cx.beginPath();
       cx.arc(X, Y, R, 0, 7);
       cx.fill();
       cx.beginPath();
       gp(grat);
-      cx.strokeStyle = '#ffffff70';
+      cx.strokeStyle = dark ? '#ffffff14' : '#ffffff70';
       cx.lineWidth = 0.7;
       cx.stroke();
     }
@@ -1488,23 +1553,24 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
     if (set && near0) {
       cx.beginPath();
       for (const x of set) if (d3.geoDistance(x.c, cen) - x.r < view) gp(x.f);
-      cx.fillStyle = S.gr === '日本' && zoom >= 2.2 ? '#dfe6e3' : '#d3e6bd';
+      cx.fillStyle =
+        S.gr === '日本' && zoom >= 2.2 ? (dark ? '#1d2a44' : '#dfe6e3') : dark ? '#2a3b5c' : '#d3e6bd';
       cx.fill();
-      cx.strokeStyle = '#7f9b7a80';
+      cx.strokeStyle = dark ? '#a9c0e040' : '#7f9b7a80';
       cx.lineWidth = 0.7;
       cx.stroke();
       if (set === fine) {
         cx.beginPath();
         gp(jp.land);
-        cx.fillStyle = '#c5e2a4';
+        cx.fillStyle = dark ? '#35496f' : '#c5e2a4';
         cx.fill();
-        cx.strokeStyle = '#6f9460';
+        cx.strokeStyle = dark ? '#c4d8f580' : '#6f9460';
         cx.lineWidth = 0.8;
         cx.stroke();
         if (zoom > 4) {
           cx.beginPath();
           gp(jp.borders);
-          cx.strokeStyle = '#6f946080';
+          cx.strokeStyle = dark ? '#c4d8f54d' : '#6f946080';
           cx.lineWidth = 0.8;
           cx.stroke();
         }
@@ -1523,15 +1589,22 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
         return [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
       },
       cu = u(cen);
-    cx.fillStyle = near0 > 0.5 ? '#3b5c8a' : '#ffffff';
-    cx.globalAlpha = 0.5;
+    cx.fillStyle = dark ? '#ffd58a' : near0 > 0.5 ? '#3b5c8a' : '#ffffff';
+    cx.globalAlpha = dark ? 0.8 : 0.5;
     for (const x of PT) {
       const v = (x.u ??= u(x.c));
       if (v[0] * cu[0] + v[1] * cu[1] + v[2] * cu[2] < cz) continue;
       const p = proj(x.c);
       if (!p || p[0] < -10 || p[0] > W + 10 || p[1] < -10 || p[1] > H + 10) continue;
       const a = x.a;
-      if (a.t <= lim + 1) cx.fillRect(p[0] - 0.8, p[1] - 0.8, 1.6, 1.6);
+      if (a.t <= lim + 1 && (!dark || near0 > 0.3)) {
+        if (dark) {
+          /* 寄った地図では、空港のある街を灯りで表す */
+          const s = [0, 9, 6, 4, 3][a.t] * Math.min(1.7, 0.7 + zoom / 12);
+          cx.globalAlpha = near0;
+          cx.drawImage(glow(), p[0] - s, p[1] - s, s * 2, s * 2);
+        } else cx.fillRect(p[0] - 0.8, p[1] - 0.8, 1.6, 1.6);
+      }
       if (
         !same(o, a.code) &&
         shown(o, a.code) &&
@@ -1570,18 +1643,21 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
       }
       cx.globalAlpha = on ? 1 : 0.5;
       if (on) {
-        cx.strokeStyle = '#ffffffd9';
-        cx.lineWidth = 5.5;
+        cx.strokeStyle = dark ? '#ff9f3a59' : '#ffffffd9';
+        cx.lineWidth = dark ? 8 : 5.5;
         cx.stroke();
       }
-      cx.strokeStyle = '#1236c4';
+      cx.strokeStyle = dark ? (on ? '#ffd27a' : '#cfe0ff') : '#1236c4';
       cx.lineWidth = on ? 3 : 1.4;
       cx.stroke();
       cx.globalAlpha = 1;
     };
     hits = [];
     const zb = document.querySelector('.zm'),
-      box = [[W - 62, low - zb.offsetHeight - 16, W, low]],
+      box = [
+        [W - 62, low - zb.offsetHeight - 16, W, low],
+        [0, low - 60, 62, low],
+      ],
       tags = [],
       two = zoom < 2.2,
       lh = two ? 40 : 25,
@@ -1634,14 +1710,13 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
             : null;
       if (r && !s && x.b.s !== 'n' && arcs++ < 40) arc(x.c, false);
       hits.push({ k: x.a.code, p: x.p, r });
-      const ink = { q: '#0c8f72', f: '#1236c4', e: '#4f8df0', n: '#8b95a8' }[x.b.s],
-        z = s ? 7 : r ? 4.5 : x.b.s === 'n' ? 1.8 : 3;
+      const z = s ? 7 : r ? 4.5 : x.b.s === 'n' ? 1.8 : 3;
       cx.beginPath();
       cx.arc(x.p[0], x.p[1], z, 0, 7);
-      cx.fillStyle = ink;
+      cx.fillStyle = ink(x.b.s);
       cx.fill();
       if (s || x.b.s !== 'n') {
-        cx.strokeStyle = '#fff';
+        cx.strokeStyle = dark ? '#0b1428' : '#fff';
         cx.lineWidth = s ? 2.5 : 1.5;
         cx.stroke();
       }
@@ -1649,7 +1724,7 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
     if (near) {
       cx.beginPath();
       cx.arc(op[0], op[1], 6, 0, 7);
-      cx.fillStyle = '#1236c4';
+      cx.fillStyle = dark ? '#ff9b45' : '#1236c4';
       cx.fill();
       cx.strokeStyle = '#fff';
       cx.lineWidth = 3;
@@ -1661,18 +1736,23 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
       cx.shadowColor = '#0b153345';
       cx.shadowBlur = 6;
       cx.shadowOffsetY = 1.5;
-      cx.fillStyle = g.k ? '#1141d6' : '#fff';
+      cx.fillStyle = g.k ? (dark ? '#ffc45e' : '#1141d6') : dark ? '#14213df2' : '#fff';
       cx.beginPath();
       cx.roundRect(x0, y0, x1 - x0, y1 - y0, 7);
       cx.fill();
       cx.restore();
+      if (dark && !g.k) {
+        cx.strokeStyle = '#8fb0ea59';
+        cx.lineWidth = 1;
+        cx.stroke();
+      }
       const m = (y0 + y1) / 2 + 1;
       cx.font = F1;
-      cx.fillStyle = g.k ? '#fff' : '#0b1533';
+      cx.fillStyle = dark ? (g.k ? '#1a1206' : '#f1f5ff') : g.k ? '#fff' : '#0b1533';
       cx.fillText(g.t, x0 + 9, g.v && two ? m - 8.5 : m);
       if (g.v) {
         cx.font = F2;
-        cx.fillStyle = g.k ? '#fff' : '#1141d6';
+        cx.fillStyle = dark ? (g.k ? '#1a1206' : '#ffd27a') : g.k ? '#fff' : '#1141d6';
         cx.fillText(g.v, two ? x0 + 9 : x0 + 16 + g.wn, two ? m + 8 : m);
       }
     }
@@ -1801,7 +1881,7 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
         `<div class="g">${thumb(c)}<div><span class="rt">${o} → ${c}　${place(c)}</span><h3>${esc(name(c))}</h3><p><span class="n">${cash(b)}</span> <span class="m">${when || guessed(b) ? '' : md(b.i) + 'が最安'}</span></p><p class="m">${[when, label(), note(b), when && !guessed(b) && df > 0 ? `最安より+${yen(df)}` : ''].filter(Boolean).join('・')}</p></div><div class="ac">${star(c)}<button class="by tc" data-open="${o}-${c}">日付別</button></div></div>`;
     } else
       $('gc').innerHTML =
-        `<p class="hint">${when ? `<b>${when}</b>の価格を表示中` : '日付を選ぶと、その日の価格になります'}<span class="m">${label()}${S.max < 300000 ? `・${yen(S.max)}以内` : ''}</span><span class="lg"><i style="background:#1236c4"></i>見つかった運賃<i style="background:#4f8df0"></i>目安<i style="background:#0c8f72"></i>自分の記録</span><span class="m">線は位置関係で、直行便とは限りません</span></p>`;
+        `<p class="hint">${when ? `<b>${when}</b>の価格を表示中` : '日付を選ぶと、その日の価格になります'}<span class="m">${label()}${S.max < 300000 ? `・${yen(S.max)}以内` : ''}</span><span class="lg"><i style="background:${ink('f')}"></i>見つかった運賃<i style="background:${ink('e')}"></i>目安<i style="background:${ink('q')}"></i>自分の記録</span><span class="m">線は位置関係で、直行便とは限りません</span></p>`;
     drawDays();
     tick();
   };
@@ -1933,6 +2013,14 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
     },
     { passive: false },
   );
+  $('dn').onclick = () => {
+    dark = !dark;
+    try {
+      localStorage.setItem('skymap-night', dark ? '1' : '0');
+    } catch {}
+    mood();
+    drawGlobe();
+  };
   $('zi').onclick = () => setZ(zoom * 1.5);
   $('zo').onclick = () => setZ(zoom / 1.5);
   const sizeRo = new ResizeObserver(tick);
@@ -1947,6 +2035,7 @@ float a=smoothstep(0.,px,(1.-d))*fade;gl_FragColor=vec4(min(e,1.)*a,a);}`,
   document.fonts?.ready.then(tick);
 
   const draw = () => {
+    mood();
     drawBases();
     for (const v of ['home', 'search', 'globe', 'setup']) $('v-' + v).hidden = v !== S.v;
     document

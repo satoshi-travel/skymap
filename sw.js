@@ -1,5 +1,5 @@
 // 一度開いた画面とデータを端末に残し、電波がないときも開けるようにする
-const CACHE = 'skymap-v13';
+const CACHE = 'skymap-v14';
 const FILES = [
   './',
   './app.js',
@@ -14,6 +14,7 @@ const FILES = [
   './vendor/topojson.min.js',
   './hero.jpg',
   './earth.jpg',
+  './night.jpg',
   './icons/icon-192.png',
 ];
 
