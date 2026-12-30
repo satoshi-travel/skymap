@@ -767,11 +767,17 @@
   };
 
   /* 部品 */
+  /* 写真はサイト内に保存したものを使い、なければ配信元から読む(番号は scripts/photos.mjs と同じ計算) */
+  const photoId = (p) => {
+    let h = 5381;
+    for (const c of p) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+    return h.toString(36);
+  };
   const photoUrl = (p, w = 500) =>
       `https://upload.wikimedia.org/wikipedia/commons/thumb/${p.split('/').map(encodeURIComponent).join('/')}/${w}px-${encodeURIComponent(p.slice(5))}`,
     photo = (k, w) =>
       PHOTOS[k]
-        ? `<img src="${photoUrl(PHOTOS[k], w).replace(/'/g, '%27')}" alt="" loading="lazy" decoding="async" crossorigin="anonymous">`
+        ? `<img src="photos/${photoId(PHOTOS[k])}.jpg" data-far="${photoUrl(PHOTOS[k], w).replace(/'/g, '%27')}" alt="" loading="lazy" decoding="async">`
         : '';
   /* 行き先の写真: 都市 → 国 → 小地域 → 地域 の順に、あるものを使う */
   const thumb = (d, w = 250) => {
@@ -2085,7 +2091,19 @@ float a=smoothstep(0.,px,1.-d);vec3 h=mix(vec3(.42,.74,1.),vec3(.36,.56,1.),nt)*
   };
 
   $('crd').addEventListener('toggle', () => $('crd').open && !$('cr').innerHTML && drawCredits());
-  document.addEventListener('error', (e) => e.target.matches?.('.ph img,.th img') && e.target.remove(), true);
+  document.addEventListener(
+    'error',
+    (e) => {
+      const t = e.target;
+      if (!t.matches?.('.ph img,.th img')) return;
+      const far = t.dataset.far;
+      if (!far) return t.remove();
+      delete t.dataset.far;
+      t.crossOrigin = 'anonymous';
+      t.src = far;
+    },
+    true,
+  );
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;

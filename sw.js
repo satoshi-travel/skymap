@@ -1,5 +1,5 @@
 // 一度開いた画面とデータを端末に残し、電波がないときも開けるようにする
-const CACHE = 'skymap-v14';
+const CACHE = 'skymap-v15';
 const FILES = [
   './',
   './app.js',
@@ -29,7 +29,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== 'skymap-photos').map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys.filter((key) => key !== CACHE && key !== 'skymap-photos').map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -40,7 +44,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   const font = /^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   // 写真は変わらないので、一度読んだら保存した分を使う
-  if (url.hostname === 'upload.wikimedia.org' && request.mode === 'cors') {
+  const own = url.origin === location.origin && url.pathname.includes('/photos/');
+  if (own || (url.hostname === 'upload.wikimedia.org' && request.mode === 'cors')) {
     event.respondWith(
       caches.open('skymap-photos').then(async (cache) => {
         const saved = await cache.match(request);
